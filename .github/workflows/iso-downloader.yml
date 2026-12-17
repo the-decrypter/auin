@@ -6,6 +6,7 @@ on:
     paths:
       - windows/IsoSetup.cs
       - windows/UsbWriter.cs
+      - windows/auin-setup.ico.base64
       - .github/workflows/iso-downloader.yml
 
 permissions:
@@ -38,7 +39,10 @@ jobs:
             </trustInfo>
           </assembly>
           '@ | Set-Content -LiteralPath $manifest -Encoding utf8
-          & $compiler /nologo /target:winexe /platform:anycpu /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Net.Http.dll /reference:System.Web.Extensions.dll /reference:System.Management.dll "/win32manifest:$manifest" /out:AUIN-ISO-Downloader.exe $source $writer
+          $icon = Join-Path $env:RUNNER_TEMP 'AUIN.ico'
+          $iconSource = Join-Path $env:GITHUB_WORKSPACE 'windows\auin-setup.ico.base64'
+          [IO.File]::WriteAllBytes($icon, [Convert]::FromBase64String([IO.File]::ReadAllText($iconSource)))
+          & $compiler /nologo /target:winexe /platform:anycpu /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Net.Http.dll /reference:System.Web.Extensions.dll /reference:System.Management.dll "/win32manifest:$manifest" "/win32icon:$icon" /out:AUIN-ISO-Downloader.exe $source $writer
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           [Reflection.AssemblyName]::GetAssemblyName((Resolve-Path AUIN-ISO-Downloader.exe).Path) | Out-Null
       - uses: actions/upload-artifact@v4
