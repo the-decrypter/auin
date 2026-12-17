@@ -26,6 +26,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          sudo chown "$(id -u):$(id -g)" dist
           cd dist
           sha256sum --check AUIN-boot-install-amd64.iso.sha256
           split -b 1800MiB -d AUIN-boot-install-amd64.iso AUIN-boot-install-amd64.iso.part-
