@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AUIN · Local AI</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" type="module"></script>
+</head>
+<body>
+<header><div class="brand"><span class="mark">A</span> AUIN</div><span id="connection" class="pill">Checking local engine…</span></header>
+<main>
+<aside>
+  <section>
+    <h2>Compute</h2>
+    <label for="target">Run on</label>
+    <select id="target"><option value="local">This computer</option></select>
+    <label for="model">Model</label><select id="model" disabled></select>
+    <label for="context">Context window</label>
+    <select id="context"><option value="1024">1,024 tokens</option><option value="2048" selected>2,048 tokens</option><option value="4096">4,096 tokens</option><option value="8192">8,192 tokens</option></select>
+    <label id="reasoning-option" hidden><input id="reasoning" type="checkbox"> Enable model reasoning</label>
+    <button id="refresh" class="secondary">Refresh models</button>
+    <details><summary>Download a local model</summary>
+      <label for="preset">Preset</label>
+      <select id="preset"><option value="qwen3:0.6b">Tiny · Qwen3 0.6B</option><option value="qwen3:1.7b">Light · Qwen3 1.7B</option><option value="qwen3:4b-instruct">Balanced · Qwen3 4B Instruct</option><option value="qwen3:8b">GPU · Qwen3 8B</option><option value="qwen3:14b">Hybrid · Qwen3 14B</option></select>
+      <button id="pull" class="secondary">Download model</button>
+      <output id="download" aria-live="polite"></output>
+    </details>
+  </section>
+  <section>
+    <div class="section-head"><h2>AI Network</h2><button id="scan" class="secondary">Scan</button></div>
+    <div id="peers"></div>
+    <form id="pair">
+      <label for="address">Worker address</label><input id="address" placeholder="192.168.1.10:7273" required>
+      <label for="code">Pairing code</label><input id="code" type="password" autocomplete="off" required>
+      <button class="secondary">Pair worker</button>
+    </form>
+    <output id="network" aria-live="polite"></output>
+  </section>
+</aside>
+<section class="chat">
+  <div class="chat-head"><h1>Chat</h1><button id="clear" class="secondary">New chat</button></div>
+  <div id="log" tabindex="0" aria-label="Conversation"><p id="empty">Choose a model and start a conversation.</p></div>
+  <div class="composer">
+    <form id="chat">
+      <textarea id="prompt" aria-label="Message" placeholder="Write a message…" rows="2" maxlength="24000" required></textarea>
+      <button id="send" disabled>Send</button>
+      <button id="stop" type="button" class="secondary" hidden>Stop</button>
+    </form>
+    <output id="status" aria-live="polite"></output>
+  </div>
+</section>
+</main>
+</body>
+</html>

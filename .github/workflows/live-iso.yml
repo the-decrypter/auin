@@ -1,0 +1,26 @@
+name: Build AUIN Live ISO
+on:
+  workflow_dispatch:
+    inputs:
+      nvidia:
+        description: Include the Debian NVIDIA driver and Linux headers
+        type: boolean
+        default: true
+permissions:
+  contents: read
+jobs:
+  iso:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build in Debian
+        run: |
+          docker run --rm --privileged -v "$PWD:/src" -e AUIN_ISO_NVIDIA debian:trixie             bash -ec 'apt-get update && apt-get install -y live-build debootstrap ca-certificates && bash /src/iso/build.sh /src/dist'
+        env:
+          AUIN_ISO_NVIDIA: ${{ inputs.nvidia && '1' || '0' }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AUIN-live-amd64
+          path: dist/
+          if-no-files-found: error

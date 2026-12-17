@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=AUIN AI Network Worker
+Type=Application
+Terminal=true
+Exec=/opt/auin/launch.sh --worker
+Icon=network-workgroup

@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=AUIN Chat
+Type=Application
+Terminal=true
+Exec=/opt/auin/launch.sh
+Icon=utilities-terminal
