@@ -37,9 +37,9 @@ Each volunteer worker maintains an append-only sequence of SHA-256-linked receip
 
 This is a worker-local ledger. Public discovery, distributed consensus, a transferable coin, and independent proof of work are outside this prototype. A worker can sign its own claims.
 
-## Live USB image
+## Install to an SSD or try from USB
 
-The repository contains a Debian Live ISO recipe and a GitHub Actions workflow, **Build AUIN Live ISO**. Run it manually and download the **AUIN-live-amd64** artifact after a successful build. The NVIDIA workflow option adds Debian's NVIDIA driver packages. You can also build in a disposable amd64 Debian trixie VM:
+The repository contains a Debian Live ISO recipe and a GitHub Actions workflow, **Build AUIN Live ISO**. Run it manually and download the **AUIN-boot-install-amd64** artifact after a successful build. The NVIDIA workflow option adds Debian's NVIDIA driver packages. You can also build in a disposable amd64 Debian trixie VM:
 
 ```sh
 sudo apt-get update
@@ -47,7 +47,12 @@ sudo apt-get install live-build debootstrap ca-certificates
 sudo env AUIN_ISO_NVIDIA=1 bash iso/build.sh ./dist
 ```
 
-Compare the ISO's SHA-256 with the accompanying checksum. Write the hybrid ISO to an empty USB drive with a tool that supports raw disk images. Flashing erases the selected USB drive. Boot it using the PC's one-time boot menu. Start **AUIN Chat** or **AUIN AI Network Worker** from the live desktop. The launcher asks to install Ollama from the official source on first use, and models require a separate download. The image is a live environment, so plan for an external persistent volume or a regular Windows install if you need model files and receipts to survive reboots. GPU use depends on the NVIDIA driver loading in the live system. Verify with `nvidia-smi` and use the regular Windows setup if the live driver does not load. [Debian Live Manual](https://live-team.pages.debian.net/live-manual/html/live-manual/index.en.html)
+Compare the ISO's SHA-256 with the accompanying checksum. Flash it to an empty USB drive using a tool that supports raw disk images. Flashing erases the selected USB drive. Boot from the USB using your PC's one-time boot menu, then choose:
+
+- **Graphical install (recommended for a dedicated worker).** Install Debian and AUIN to an internal SSD or spare drive. The installer copies the AUIN environment to the selected drive. Back up existing data and verify the destination and partitioning before confirming. Remove the USB after installation and reboot from the installed drive.
+- **Live mode (strongly discouraged for daily use).** Use this for a quick hardware check. The default session discards model downloads and worker receipts on reboot. A typical USB flash drive is also slower than an SSD for loading models.
+
+Open **AUIN Chat** or **AUIN AI Network Worker** from the desktop or application menu. The first launch asks to fetch Ollama from its official source. Models are a separate download. Check the NVIDIA driver with `nvidia-smi` before benchmarking. If you already use Windows on this PC and want to keep it, you can install Node and Ollama and run AUIN directly in Windows. [Debian Live installer](https://live-team.pages.debian.net/live-manual/html/live-manual/customizing-installer.en.html)
 
 ## Development
 

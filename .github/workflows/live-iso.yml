@@ -26,6 +26,6 @@ jobs:
           AUIN_ISO_NVIDIA: ${{ (github.event_name == 'push' || inputs.nvidia) && '1' || '0' }}
       - uses: actions/upload-artifact@v4
         with:
-          name: AUIN-live-amd64
+          name: AUIN-boot-install-amd64
           path: dist/
           if-no-files-found: error
