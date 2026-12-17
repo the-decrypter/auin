@@ -1,0 +1,33 @@
+name: Publish AUIN 0.1.0
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-0.1.0.yml']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test
+      - run: git archive --format=zip --output=AUIN-Windows.zip HEAD
+      - name: Publish Windows package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view v0.1.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            exit 0
+          fi
+          cat > release-notes.md <<'EOF'
+          AUIN runs Ollama models on an older Windows PC or on a paired worker with more memory or GPU power.
+
+          - Windows requires Node.js 22 or newer and Ollama for local inference. Extract the archive and open **Start-AUIN.cmd**.
+          - AI Network provides encrypted pairing and streaming over your LAN or private VPN.
+          - Use the [Linux installer workflow](https://github.com/the-decrypter/auin/actions/workflows/live-iso.yml) for the drive installer and Live USB.
+          - Public blockchain enrollment requires a deployed registry. Local and private worker modes are available now.
+          EOF
+          gh release create v0.1.0 AUIN-Windows.zip --target "$GITHUB_SHA" --title "AUIN 0.1.0" --notes-file release-notes.md --latest
