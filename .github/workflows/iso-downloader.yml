@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - windows/IsoSetup.cs
+      - windows/UsbWriter.cs
       - .github/workflows/iso-downloader.yml
 
 permissions:
@@ -24,7 +25,20 @@ jobs:
         run: |
           $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
           $source = Join-Path $env:GITHUB_WORKSPACE 'windows\IsoSetup.cs'
-          & $compiler /nologo /target:winexe /platform:anycpu /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Net.Http.dll /reference:System.Web.Extensions.dll /out:AUIN-ISO-Downloader.exe $source
+          $writer = Join-Path $env:GITHUB_WORKSPACE 'windows\UsbWriter.cs'
+          $manifest = Join-Path $env:RUNNER_TEMP 'AUIN.manifest'
+          @'
+          <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+          <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+            <assemblyIdentity name="AUIN.OS.Setup" version="0.3.1.0" type="win32"/>
+            <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
+              <security><requestedPrivileges>
+                <requestedExecutionLevel level="requireAdministrator" uiAccess="false"/>
+              </requestedPrivileges></security>
+            </trustInfo>
+          </assembly>
+          '@ | Set-Content -LiteralPath $manifest -Encoding utf8
+          & $compiler /nologo /target:winexe /platform:anycpu /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Net.Http.dll /reference:System.Web.Extensions.dll /reference:System.Management.dll "/win32manifest:$manifest" /out:AUIN-ISO-Downloader.exe $source $writer
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           [Reflection.AssemblyName]::GetAssemblyName((Resolve-Path AUIN-ISO-Downloader.exe).Path) | Out-Null
       - uses: actions/upload-artifact@v4
