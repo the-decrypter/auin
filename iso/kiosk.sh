@@ -10,7 +10,17 @@ if command -v ollama >/dev/null && ! curl -fsS http://127.0.0.1:11434/api/versio
 fi
 node /opt/auin/auin.mjs &
 app=$!
-trap 'kill "$app" 2>/dev/null || true' EXIT
+relay=
+if ! grep -qE '(^| )boot=live( |$)' /proc/cmdline; then
+  mkdir -p "$HOME/.auin"
+  node /opt/auin/relay-worker.mjs >"$HOME/.auin/relay.log" 2>&1 &
+  relay=$!
+fi
+cleanup() {
+  kill "$app" 2>/dev/null || true
+  if [[ -n "$relay" ]]; then kill "$relay" 2>/dev/null || true; fi
+}
+trap cleanup EXIT
 for attempt in {1..30}; do
   if curl -fsS http://127.0.0.1:7272/ >/dev/null; then
     mkdir -p "$HOME/.auin/kiosk-profile"

@@ -13,7 +13,7 @@ lb config --distribution trixie --architecture amd64 --binary-images iso-hybrid 
 
 app=config/includes.chroot/opt/auin
 mkdir -p "$app" config/package-lists config/includes.chroot/etc/skel/Desktop config/includes.chroot/usr/share/applications config/includes.chroot/etc/xdg/autostart
-cp "$root"/{auin,crypto,ledger,chain}.mjs "$app/"
+cp "$root"/{auin,crypto,ledger,chain,relay-worker}.mjs "$app/"
 cp -r "$root/public" "$app/"
 mkdir -p "$app/chain"
 cp "$root/chain/config.json" "$app/chain/"

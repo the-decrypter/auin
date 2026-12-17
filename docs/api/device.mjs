@@ -1,0 +1,88 @@
+import { createHash, createHmac } from 'node:crypto';
+
+const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+const token = /^[A-Za-z0-9_-]{43}$/;
+const code = /^[A-Za-z0-9_-]{22}$/;
+const model = /^[A-Za-z0-9_./:-]{1,150}$/;
+const deviceActions = new Set(['begin', 'poll', 'complete']);
+const ownerActions = new Set(['activate', 'list', 'enqueue', 'result', 'toggle']);
+const digest = value => createHash('sha256').update(value).digest('hex');
+
+function validate(action, data) {
+  if (action === 'begin') return typeof data.name === 'string' && data.name.length > 0 && data.name.length <= 80 && code.test(data.code);
+  if (action === 'activate') return code.test(data.code);
+  if (action === 'poll') return Array.isArray(data.models) && data.models.length <= 50 && data.models.every(name => typeof name === 'string' && model.test(name) && !name.endsWith('-cloud'));
+  if (action === 'complete') return uuid.test(data.job) && data.answer && typeof data.answer.text === 'string' && data.answer.text.length <= 24000 &&
+    (data.answer.error === undefined || typeof data.answer.error === 'string' && data.answer.error.length <= 200);
+  if (action === 'list') return true;
+  if (!uuid.test(data.device)) return false;
+  if (action === 'result') return uuid.test(data.job);
+  if (action === 'toggle') return typeof data.enabled === 'boolean';
+  const request = data.request;
+  return request && typeof request.model === 'string' && model.test(request.model) &&
+    Array.isArray(request.messages) && request.messages.length > 0 && request.messages.length <= 12 &&
+    request.messages.every(message => message && ['user', 'assistant'].includes(message.role) &&
+      typeof message.content === 'string' && message.content.length <= 12000) &&
+    request.messages.at(-1).role === 'user';
+}
+
+export default async function handler(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+  const origin = process.env.SUPABASE_URL;
+  const publicKey = process.env.SUPABASE_ANON_KEY;
+  const secret = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!origin || !publicKey || !secret) return res.status(503).json({ error: 'Account activation is not configured on this deployment.' });
+  if (req.method === 'GET') return res.status(200).json({ enabled: true });
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed.' });
+  const data = req.body;
+  if (!data || typeof data !== 'object' || JSON.stringify(data).length > 60000) return res.status(400).json({ error: 'Invalid request.' });
+  const action = data.action;
+  const credential = (req.headers.authorization || '').match(/^Bearer (\S+)$/)?.[1];
+  const auth = async (path, parameters, bearer) => fetch(new URL('/auth/v1/' + path, origin), {
+    method: parameters ? 'POST' : 'GET', redirect: 'error', signal: AbortSignal.timeout(10000),
+    headers: { apikey: publicKey, 'content-type': 'application/json', ...(bearer ? { Authorization: 'Bearer ' + bearer } : {}) },
+    body: parameters ? JSON.stringify(parameters) : undefined
+  });
+  try {
+    if (action === 'signup' || action === 'login') {
+      const { email, password } = data;
+      if (typeof email !== 'string' || email.length > 254 || typeof password !== 'string' ||
+          password.length < 8 || password.length > 128) return res.status(400).json({ error: 'Enter an email and a password with 8–128 characters.' });
+      const result = await auth(action === 'signup' ? 'signup' : 'token?grant_type=password', { email, password });
+      const value = await result.json();
+      if (!result.ok) return res.status(result.status === 429 ? 429 : 400).json({ error: 'Sign-in failed. Check your credentials and email verification.' });
+      return res.json({ accessToken: value.access_token, confirmEmail: !value.access_token });
+    }
+    if (!(deviceActions.has(action) || ownerActions.has(action)) || !validate(action, data)) {
+      return res.status(400).json({ error: 'Invalid request.' });
+    }
+    let actor = null, keyHash = null, input = data;
+    if (deviceActions.has(action)) {
+      if (!token.test(credential ?? '')) return res.status(401).json({ error: 'Device authentication required.' });
+      keyHash = digest(credential);
+      if (action === 'begin') {
+        const ip = String(req.headers['x-vercel-forwarded-for'] ?? 'unknown').split(',')[0].trim();
+        const bucket = createHmac('sha256', secret).update(ip).digest('hex');
+        input = { name: data.name, activationHash: digest(data.code), bucket };
+      }
+    } else {
+      if (!credential || credential.length > 8000) return res.status(401).json({ error: 'Sign in to continue.' });
+      const result = await auth('user', undefined, credential);
+      if (!result.ok) return res.status(401).json({ error: 'Sign in again to continue.' });
+      actor = (await result.json()).id;
+      if (!uuid.test(actor)) return res.status(401).json({ error: 'Invalid account.' });
+      if (action === 'activate') { keyHash = digest(data.code); input = {}; }
+    }
+    const response = await fetch(new URL('/rest/v1/rpc/auin_exchange', origin), {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
+      headers: { apikey: secret, Authorization: 'Bearer ' + secret, 'content-type': 'application/json' },
+      body: JSON.stringify({ action, actor, key_hash: keyHash, input })
+    });
+    if (!response.ok) return res.status(502).json({ error: 'Device service is unavailable.' });
+    const result = await response.json();
+    if (result.limited) return res.status(429).json({ error: 'Too many activation attempts. Try again later.' });
+    return res.json(result);
+  } catch {
+    return res.status(502).json({ error: 'Device service is temporarily unavailable.' });
+  }
+}

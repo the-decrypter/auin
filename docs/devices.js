@@ -1,0 +1,150 @@
+const el = id => document.getElementById(id);
+const status = message => { el('device-status').textContent = message; };
+let token = sessionStorage.getItem('auin-session');
+let current;
+let history = [];
+let busy = false;
+let activateNotice = '';
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+async function exchange(action, data = {}) {
+  const response = await fetch('/api/device', {
+    method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+    body: JSON.stringify({ action, ...data })
+  });
+  const reply = await response.json();
+  if (response.status === 401) signOut();
+  if (!response.ok) throw new Error(reply.error);
+  return reply;
+}
+
+function resetChat() {
+  history = [];
+  el('cloud-transcript').replaceChildren();
+}
+function signOut() {
+  token = null;
+  current = undefined;
+  resetChat();
+  sessionStorage.removeItem('auin-session');
+  el('manage').hidden = true;
+  el('account').hidden = false;
+}
+function append(label, content) {
+  const row = document.createElement('article');
+  const title = document.createElement('strong');
+  const text = document.createElement('p');
+  title.textContent = label;
+  text.textContent = content;
+  row.append(title, text);
+  el('cloud-transcript').append(row);
+  return text;
+}
+async function showDevices() {
+  const devices = await exchange('list');
+  const options = devices.map(device => {
+    const row = document.createElement('article');
+    const title = document.createElement('p');
+    title.textContent = device.name + ' · ' + (device.ready ? 'Ready' : device.enabled ? 'Offline or waiting for a model' : 'Disabled');
+    const choose = document.createElement('button');
+    choose.textContent = 'Use this device';
+    choose.disabled = !device.ready || busy;
+    choose.addEventListener('click', () => selectDevice(device));
+    const toggle = document.createElement('button');
+    toggle.textContent = device.enabled ? 'Disable' : 'Enable';
+    toggle.addEventListener('click', async () => {
+      try { await exchange('toggle', { device: device.id, enabled: !device.enabled }); await showDevices(); }
+      catch (error) { status(error.message); }
+    });
+    row.append(title, choose, ' ', toggle);
+    return row;
+  });
+  el('devices').replaceChildren(...options);
+  const selected = devices.find(device => device.id === current);
+  if (selected && !selected.ready && !busy) el('device-chat').hidden = true;
+  if (!busy && (!selected || !selected.ready)) {
+    const ready = devices.find(device => device.ready);
+    if (ready) selectDevice(ready);
+  }
+  if (!busy) status(activateNotice || (devices.some(device => device.ready) ? 'A device is ready.' : 'No ready devices. Activate a worker and load a model.'));
+}
+function selectDevice(device) {
+  if (current !== device.id) resetChat();
+  current = device.id;
+  el('cloud-model').replaceChildren(...device.models.map(name => new Option(name, name)));
+  el('device-chat').hidden = false;
+}
+function showAccount() {
+  el('account').hidden = !!token;
+  el('manage').hidden = !token;
+  if (token) showDevices().catch(error => status(error.message));
+  else status('Sign in or create an account to activate your device.');
+}
+
+el('account').addEventListener('submit', async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  try {
+    const reply = await exchange(event.submitter.value, { email: el('email').value.trim(), password: el('password').value });
+    form.reset();
+    if (reply.confirmEmail) return status('Check your email, then return here and sign in.');
+    token = reply.accessToken;
+    sessionStorage.setItem('auin-session', token);
+    showAccount();
+  } catch (error) { status(error.message); }
+});
+el('signout').addEventListener('click', () => { signOut(); showAccount(); });
+el('activate').addEventListener('submit', async event => {
+  event.preventDefault();
+  try {
+    const reply = await exchange('activate', { code: el('activation-code').value.trim() });
+    if (!reply.activated) throw new Error('That code expired or has already been used.');
+    el('activation-code').value = '';
+    activateNotice = 'Device activated. Waiting for it to check in.';
+    await showDevices();
+    activateNotice = '';
+  } catch (error) { status(error.message); }
+});
+el('cloud-reset').addEventListener('click', () => { if (!busy) resetChat(); });
+el('device-chat').addEventListener('submit', async event => {
+  event.preventDefault();
+  const text = el('cloud-prompt').value.trim();
+  if (!current || busy || !text) return;
+  const device = current, session = token;
+  const messages = [...history.slice(-10), { role: 'user', content: text }];
+  while (messages.reduce((sum, item) => sum + item.content.length, 0) > 27000) messages.splice(0, 2);
+  busy = true;
+  el('cloud-send').disabled = true;
+  status('Waiting for the paired device…');
+  try {
+    const queued = await exchange('enqueue', { device, request: { model: el('cloud-model').value, messages } });
+    if (!queued.job) throw new Error(queued.busy ? 'That device is already generating.' : 'This device went offline.');
+    append('You', text);
+    el('cloud-prompt').value = '';
+    for (let attempt = 0; attempt < 75 && session === token; attempt++) {
+      await sleep(4000);
+      if (session !== token) return;
+      const result = await exchange('result', { device, job: queued.job });
+      if (result.unknown) throw new Error('The reply expired or access was disabled.');
+      if (result.answer) {
+        if (result.answer.error) throw new Error(result.answer.error);
+        append('AUIN', result.answer.text);
+        history = [...messages, { role: 'assistant', content: result.answer.text }];
+        status('Reply received.');
+        return;
+      }
+    }
+    if (session === token) throw new Error('The device did not reply in time.');
+  } catch (error) { status(error.message); }
+  finally { busy = false; el('cloud-send').disabled = false; }
+});
+
+try {
+  const health = await fetch('/api/device');
+  const state = await health.json();
+  if (!health.ok || !state.enabled) throw new Error();
+  showAccount();
+  setInterval(() => { if (token && !busy && !document.hidden) showDevices().catch(error => status(error.message)); }, 15000);
+} catch {
+  status('Account activation is waiting for setup. Private pairing is available from Online chat.');
+}

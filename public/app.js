@@ -292,13 +292,26 @@ function hideSecret() {
   el('reveal').textContent = 'Reveal pairing code';
 }
 
+async function showActivation() {
+  try {
+    const value = await json('/api/cloud-status');
+    el('activation-panel').hidden = false;
+    el('activation-state').textContent = value.message;
+    el('activation-code').textContent = value.code || '';
+  } catch { /* The Linux device session has not initialized yet. */ }
+}
+
 function openSettings(fromButton = false) {
   if (settings.open) return;
   settings.classList.toggle('from-settings', fromButton);
   settings.showModal();
   loadRegistry();
   sharing('status');
-  sharingPoll = setInterval(() => sharing('status'), 1500);
+  if (document.body.dataset.kiosk === 'true') showActivation();
+  sharingPoll = setInterval(() => {
+    sharing('status');
+    if (document.body.dataset.kiosk === 'true') showActivation();
+  }, 2500);
 }
 el('preferences').addEventListener('click', () => openSettings(true));
 settings.addEventListener('close', () => { clearInterval(sharingPoll); hideSecret(); });

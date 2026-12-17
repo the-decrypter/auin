@@ -1,0 +1,5 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [{ "source": "/activate", "destination": "/activate.html" }],
+  "functions": { "api/device.mjs": { "maxDuration": 25 } }
+}

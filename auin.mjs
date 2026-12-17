@@ -380,6 +380,10 @@ if (workerMode) {
         asset.content.toString().replace('<body>', '<body class="kiosk" data-kiosk="true">') : asset.content;
       return res.end(content);
     }
+    if (req.method === 'GET' && req.url === '/api/cloud-status' && kiosk) {
+      try { return json(res, JSON.parse(await readFile(join(workerDirectory, 'cloud-status.json'), 'utf8'))); }
+      catch { return json(res, { message: 'Device activation starts after a permanent installation.' }); }
+    }
     if (req.method === 'GET' && req.url === '/api/discover') return json(res, await discover());
     if (req.method === 'GET' && req.url === '/api/models') return json(res, await models(signalFor(res, 5000)));
     if (req.method !== 'POST' || req.headers.origin !== uiOrigin ||
