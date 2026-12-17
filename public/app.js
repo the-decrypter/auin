@@ -142,7 +142,7 @@ el('pull').addEventListener('click', async () => {
   el('pull').disabled = true;
   el('download').textContent = 'Starting download…';
   try {
-    await events('/api/pull', { model: el('preset').value }, undefined, item => {
+    await events('/api/pull', { model: el('custom-model').value.trim() || el('preset').value }, undefined, item => {
       const percent = item.total && Number.isFinite(item.completed) ? ' · ' + Math.floor(item.completed / item.total * 100) + '%' : '';
       el('download').textContent = item.done ? 'Model installed.' : item.status + percent;
     });

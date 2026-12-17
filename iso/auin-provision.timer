@@ -1,0 +1,10 @@
+[Unit]
+Description=Retry AUIN engine setup if the network was unavailable
+
+[Timer]
+OnBootSec=20s
+OnUnitInactiveSec=15min
+Unit=auin-provision.service
+
+[Install]
+WantedBy=timers.target

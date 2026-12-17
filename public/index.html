@@ -24,7 +24,7 @@
     <details><summary>Download a local model</summary>
       <label for="preset">Preset</label>
       <select id="preset"><option value="qwen3:0.6b">Tiny · Qwen3 0.6B</option><option value="qwen3:1.7b">Light · Qwen3 1.7B</option><option value="qwen3:4b-instruct">Balanced · Qwen3 4B Instruct</option><option value="qwen3:8b">GPU · Qwen3 8B</option><option value="qwen3:14b">Hybrid · Qwen3 14B</option></select>
-      <button id="pull" class="secondary">Download model</button>
+      <label for="custom-model">Or enter an Ollama model tag</label><input id="custom-model" placeholder="example:latest" maxlength="150"><button id="pull" class="secondary">Download model</button>
       <output id="download" aria-live="polite"></output>
     </details>
   </section>

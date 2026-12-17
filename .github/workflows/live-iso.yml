@@ -15,7 +15,7 @@ on:
         type: boolean
         default: true
 permissions:
-  contents: read
+  contents: write
 jobs:
   iso:
     runs-on: ubuntu-latest
@@ -27,8 +27,14 @@ jobs:
           docker run --rm --privileged -v "$PWD:/src" -e AUIN_ISO_NVIDIA debian:trixie             bash -ec 'apt-get update && apt-get install -y live-build debootstrap ca-certificates xorriso isolinux syslinux-common grub-pc-bin grub-efi-amd64-bin dosfstools mtools && bash /src/iso/build.sh /src/dist'
         env:
           AUIN_ISO_NVIDIA: ${{ (github.event_name == 'push' || inputs.nvidia) && '1' || '0' }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: AUIN-boot-install-amd64
-          path: dist/
-          if-no-files-found: error
+      - name: Publish installer and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          sha256sum --check AUIN-boot-install-amd64.iso.sha256
+          split -b 1800MiB -d AUIN-boot-install-amd64.iso AUIN-boot-install-amd64.iso.part-
+          gh release create "auin-os-$GITHUB_RUN_ID" AUIN-boot-install-amd64.iso.sha256 AUIN-boot-install-amd64.iso.part-* \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "AUIN OS installer $GITHUB_RUN_NUMBER" \
+            --notes "Use Download AUIN installer ISO in AUIN.exe to assemble the image and verify its SHA-256. Choose Graphical install for a permanent setup."

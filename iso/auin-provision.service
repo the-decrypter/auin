@@ -1,0 +1,11 @@
+[Unit]
+Description=Download and verify the AUIN model engine
+Wants=network-online.target
+After=network-online.target
+ConditionKernelCommandLine=!boot=live
+ConditionPathExists=!/opt/auin-engine/bin/ollama
+
+[Service]
+Type=oneshot
+ExecStart=/opt/auin/provision-engine.sh
+TimeoutStartSec=55min

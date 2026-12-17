@@ -9,11 +9,13 @@ internal static class Launcher
     private static void Main()
     {
         Application.EnableVisualStyles();
-        using (var window = new Form { Text = "AUIN", Width = 380, Height = 220, StartPosition = FormStartPosition.CenterScreen })
+        using (var window = new Form { Text = "AUIN", Width = 380, Height = 250, StartPosition = FormStartPosition.CenterScreen })
         using (var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, Padding = new Padding(20), WrapContents = false })
         {
             actions.Controls.Add(Button("Open online chat", () => Open("https://skinteractive.online/online.html")));
             actions.Controls.Add(Button("Open local AUIN", () => Run("Start-AUIN.cmd")));
+            actions.Controls.Add(Button("Download AUIN installer ISO", DownloadIso));
+            actions.Controls.Add(Button("Open Rufus website", () => Open("https://rufus.ie/")));
             window.Controls.Add(actions);
             Application.Run(window);
         }
@@ -33,6 +35,16 @@ internal static class Launcher
     private static void Open(string url)
     {
         Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+    }
+
+    private static void DownloadIso()
+    {
+        string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Prepare-USB.ps1");
+        if (!File.Exists(path)) throw new FileNotFoundException("Extract the complete AUIN ZIP first.");
+        Process.Start(new ProcessStartInfo("powershell.exe", "-NoProfile -NoExit -STA -File \"" + path + "\"")
+        {
+            UseShellExecute = true
+        });
     }
 
     private static void Run(string name)

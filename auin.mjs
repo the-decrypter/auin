@@ -81,7 +81,7 @@ const marker = 'auin-discovery-v1';
 const modelPattern = /^[A-Za-z0-9_./:-]{1,150}$/;
 const uiOrigin = 'http://127.0.0.1:' + port;
 const reasoningPresets = new Set(['qwen3:0.6b', 'qwen3:1.7b', 'qwen3:8b', 'qwen3:14b']);
-const shortcuts = new Set(['qwen3:0.6b', 'qwen3:1.7b', 'qwen3:4b-instruct', 'qwen3:8b', 'qwen3:14b']);
+const downloadableModel = /^[A-Za-z0-9][A-Za-z0-9_.-]*(?:\/[A-Za-z0-9][A-Za-z0-9_.-]*)?(?::[A-Za-z0-9][A-Za-z0-9_.-]*)?$/;
 const makeCode = () => randomBytes(32).toString('base64url');
 const assets = new Map(await Promise.all([
   ['/', 'index.html', 'text/html; charset=utf-8'],
@@ -417,7 +417,7 @@ if (workerMode) {
       if (info.error) throw new RequestError(503, info.error);
       return json(res, info);
     }
-    if (req.url === '/api/pull' && shortcuts.has(data.model)) {
+    if (req.url === '/api/pull' && typeof data.model === 'string' && data.model.length <= 150 && downloadableModel.test(data.model) && !data.model.endsWith('-cloud')) {
       const downloadSignal = signalFor(res, 3_600_000);
       async function* download() {
         const response = await engine('/api/pull', downloadSignal, { model: data.model, stream: true });

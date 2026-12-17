@@ -56,7 +56,7 @@ This is a worker-local ledger. The separate public membership registry uses an e
 
 ## Install to an SSD or try from USB
 
-The repository contains a Debian Live ISO recipe and a GitHub Actions workflow, **Build AUIN Live ISO**. Run it manually and download the **AUIN-boot-install-amd64** artifact after a successful build. The NVIDIA workflow option adds Debian's NVIDIA driver packages. You can also build in a disposable amd64 Debian trixie VM:
+Open **Download AUIN installer ISO** in the Windows launcher. It downloads the latest published OS release, reconstructs the image, and verifies SHA-256. Then use Rufus to write it to a USB drive and verify the selected device before allowing it to be erased. You can also build in a disposable amd64 Debian trixie VM:
 
 ```sh
 sudo apt-get update
@@ -69,9 +69,17 @@ Compare the ISO's SHA-256 with the accompanying checksum. Flash it to an empty U
 - **Graphical install (recommended for a dedicated worker).** Install Debian and AUIN to an internal SSD or spare drive. The installer copies the AUIN environment to the selected drive. Back up existing data and verify the destination and partitioning before confirming. Remove the USB after installation and reboot from the installed drive.
 - **Live mode (strongly discouraged for daily use).** Use this for a quick hardware check. The default session discards model downloads and worker receipts on reboot. A typical USB flash drive is also slower than an SSD for loading models.
 
-The AUIN console starts fullscreen with a black screen after XFCE signs in. Press any key to open **Settings**. Choose **Open chat**, **Start private sharing**, or **Join public blockchain** under **Become an AI Sourcer**. **Hide console** returns to the black screen while any worker started from that console stays active. Settings reveals the private address and pairing code only on demand. On a fresh ISO, close the console and open **Set Up AUIN Model Engine** in the application menu to install Ollama, then reopen the console or log back in. Models are a separate download. Check the NVIDIA driver with `nvidia-smi` before benchmarking. If you already use Windows on this PC and want to keep it, you can install Node and Ollama and run AUIN directly in Windows. [Debian Live installer](https://live-team.pages.debian.net/live-manual/html/live-manual/customizing-installer.en.html)
+The AUIN console starts fullscreen with a black screen after XFCE signs in. Press any key to open **Settings**. Choose **Open chat**, **Start private sharing**, or **Join public blockchain** under **Become an AI Sourcer**. **Hide console** returns to the black screen while any worker started from that console stays active. Settings reveals the private address and pairing code only on demand. On an installed system, first boot downloads and verifies Ollama automatically once the PC is online. Ethernet usually comes up with DHCP. Wi-Fi requires connecting to your network. Refresh models after the download finishes. Debian security updates run automatically on an installed drive. The system does not reboot itself for updates. Models are a separate download. Check the NVIDIA driver with `nvidia-smi` before benchmarking. If you already use Windows on this PC and want to keep it, you can install Node and Ollama and run AUIN directly in Windows. [Debian Live installer](https://live-team.pages.debian.net/live-manual/html/live-manual/customizing-installer.en.html)
 
 The [interface design notes](Design-notes.md) describe the visual references and usability decisions. The project website source lives in docs/. It can be served by GitHub Pages or imported into Vercel as a static site. It contains download links and setup guidance.
+
+## Installed OS troubleshooting
+
+Use `systemctl status auin-provision.service auin-ollama.service` and `journalctl -u auin-provision.service -b` to see the engine setup state. The installer retries a failed initial download. A normal desktop user can download compatible model tags through AUIN. The model engine runs with its own service identity and stores downloads on the installed drive.
+
+Wake on wireless requires a supported Wi-Fi adapter, Linux driver and firmware settings. It generally wakes a device from a supported sleep state. Waking from another network also needs a reachable sender on the worker's network. [Linux Wake on Wireless LAN](https://wireless.docs.kernel.org/en/latest/en/users/documentation/wowlan.html)
+
+The installed system does not appear on the public website automatically. Remote inference currently uses the private pairing flow described above.
 
 ## Development
 

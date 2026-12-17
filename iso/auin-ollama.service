@@ -1,0 +1,20 @@
+[Unit]
+Description=AUIN Ollama inference engine
+After=network.target
+ConditionKernelCommandLine=!boot=live
+ConditionPathIsExecutable=/opt/auin-engine/bin/ollama
+
+[Service]
+DynamicUser=yes
+StateDirectory=auin-models
+Environment=OLLAMA_MODELS=/var/lib/auin-models
+Environment=OLLAMA_HOST=127.0.0.1:11434
+Environment=OLLAMA_NO_CLOUD=1
+ExecStart=/opt/auin-engine/bin/ollama serve
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target
