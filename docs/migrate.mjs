@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { cp, mkdir, readFile } from 'node:fs/promises';
 import postgres from 'postgres';
 
 if (process.env.VERCEL_ENV === 'production') {
@@ -15,4 +15,9 @@ if (process.env.VERCEL_ENV === 'production') {
   } finally {
     await database.end({ timeout: 5 });
   }
+}
+
+await mkdir('dist', { recursive: true });
+for (const asset of ['index.html', 'site.css', 'online.html', 'online.js', 'worker-protocol.js', 'activate.html', 'devices.js', 'assets']) {
+  await cp(asset, 'dist/' + asset, { recursive: true });
 }
