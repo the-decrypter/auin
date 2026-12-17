@@ -1,0 +1,67 @@
+#!/bin/sh
+# The local console offers appliance controls without a shell login.
+set -eu
+
+clear_screen() {
+    printf '\033[2J\033[H'
+}
+
+wait_key() {
+    stty -echo -icanon min 1 time 0
+    dd bs=1 count=1 of=/dev/null 2>/dev/null
+    stty echo icanon
+}
+
+hardware() {
+    awk -F': *' '/^model name/{print "CPU     " $2; exit}' /proc/cpuinfo
+    awk '/^MemTotal:/{printf "Memory  %.1f GiB\n", $2 / 1048576}' /proc/meminfo
+    printf 'Kernel  %s\n' "$(uname -r)"
+    for device in /sys/bus/pci/devices/*; do
+        [ -r "$device/class" ] || continue
+        case "$(cat "$device/class")" in
+            0x03*|0x02*)
+                driver=$(readlink "$device/driver" || true)
+                printf 'PCI     %s %s:%s   %s\n' "${device##*/}" \
+                    "$(cat "$device/vendor")" "$(cat "$device/device")" "${driver##*/}"
+                ;;
+        esac
+    done
+}
+
+show_details() {
+    clear_screen
+    printf '\033[33mAUIN\033[0m  /  %s\n\n' "$1"
+    "$2"
+    printf '\nPress any key to return.'
+    wait_key
+}
+
+network() {
+    ip addr show
+    printf '\nRoutes\n'
+    ip route show
+}
+
+while :; do
+    clear_screen
+    printf '\033[?25l'
+    wait_key
+    printf '\033[?25h'
+    while :; do
+        clear_screen
+        printf '\033[33mAUIN\033[0m  /  Device controls\n\n'
+        printf '  1  Hardware\n  2  Network\n  3  Shut down\n  0  Hide console\n\n'
+        printf 'Choose a number, then press Enter. '
+        IFS= read -r choice
+        case "$choice" in
+            1) show_details Hardware hardware ;;
+            2) show_details Network network ;;
+            3)
+                printf '\nShut down this PC? Type yes to confirm. '
+                IFS= read -r answer
+                if [ "$answer" = yes ]; then poweroff; fi
+                ;;
+            0) break ;;
+        esac
+    done
+done
