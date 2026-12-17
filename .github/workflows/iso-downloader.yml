@@ -1,0 +1,29 @@
+name: Publish AUIN OS Windows downloader
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - windows/IsoDownloader.cs
+      - .github/workflows/iso-downloader.yml
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile standalone Windows executable
+        shell: pwsh
+        run: |
+          $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          & $compiler /nologo /target:exe /platform:anycpu /reference:System.Windows.Forms.dll /out:AUIN-ISO-Downloader.exe windows/IsoDownloader.cs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path AUIN-ISO-Downloader.exe)) { throw 'Missing downloader executable' }
+          [Reflection.AssemblyName]::GetAssemblyName((Resolve-Path AUIN-ISO-Downloader.exe).Path) | Out-Null
+      - name: Publish to the AUIN OS release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload auin-os-50058386299 AUIN-ISO-Downloader.exe --repo $env:GITHUB_REPOSITORY --clobber
