@@ -1,5 +1,8 @@
 name: Build AUIN Live ISO
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/live-iso.yml']
   workflow_dispatch:
     inputs:
       nvidia:
