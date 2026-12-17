@@ -2,7 +2,7 @@
 Description=AUIN Ollama inference engine
 After=network.target
 ConditionKernelCommandLine=!boot=live
-ConditionPathIsExecutable=/opt/auin-engine/bin/ollama
+ConditionFileIsExecutable=/opt/auin-engine/bin/ollama
 
 [Service]
 DynamicUser=yes
@@ -12,6 +12,7 @@ Environment=OLLAMA_HOST=127.0.0.1:11434
 Environment=OLLAMA_NO_CLOUD=1
 ExecStart=/opt/auin-engine/bin/ollama serve
 Restart=on-failure
+SupplementaryGroups=video render
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
