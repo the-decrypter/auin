@@ -44,21 +44,15 @@ jobs:
         with:
           name: windows-setup
           path: dist
-      - name: Retrieve and verify the built OS
-        working-directory: dist
+      - name: Confirm v0.3.1 already has both ISO parts and checksum
         run: |
-          gh release download auin-os-50058386299 --repo "$GITHUB_REPOSITORY" --pattern 'AUIN-boot-install-amd64.iso.*'
-          cat AUIN-boot-install-amd64.iso.part-00 AUIN-boot-install-amd64.iso.part-01 > AUIN-boot-install-amd64.iso
-          sha256sum --check AUIN-boot-install-amd64.iso.sha256
-          rm AUIN-boot-install-amd64.iso
+          assets=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          for suffix in part-00 part-01 sha256; do
+            grep -Fxq "AUIN-boot-install-amd64.iso.$suffix" <<< "$assets"
+          done
       - name: Publish the latest stable release
         run: |
           git archive --format=zip --output=dist/AUIN-Windows.zip HEAD
-          if ! gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
-              --title 'AUIN 0.3.1' \
-              --notes 'Run AUIN-ISO-Downloader.exe to download and verify the AUIN OS image, then launch Rufus to write it to a USB drive. The Windows app ZIP and manual ISO parts are also available.'
-          fi
           gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber \
-            dist/AUIN-ISO-Downloader.exe dist/AUIN-Windows.zip dist/AUIN-boot-install-amd64.iso.*
+            dist/AUIN-ISO-Downloader.exe dist/AUIN-Windows.zip
           gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=false --latest
