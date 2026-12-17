@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
@@ -17,7 +16,6 @@ internal sealed class IsoSetup : Form
 {
     private const string Image = "AUIN-boot-install-amd64.iso";
     private const string Auin = "the-decrypter/auin";
-    private const string Rufus = "pbatard/rufus";
     private static readonly Color Ink = Color.FromArgb(23, 25, 22);
     private static readonly Color Paper = Color.FromArgb(236, 232, 219);
     private static readonly Color Signal = Color.FromArgb(231, 181, 93);
@@ -80,13 +78,13 @@ internal sealed class IsoSetup : Form
         Controls.AddRange(new Control[] { mark, heading, status, meter, download, flash, cancel });
 
         download.Click += ChooseDestination;
-        flash.Click += async delegate { await RunOperation(LaunchWriter); };
+        flash.Click += async delegate { await RunOperation(WriteUsb); };
         cancel.Click += delegate { if (operation != null) operation.Cancel(); };
         FormClosing += delegate(object sender, FormClosingEventArgs e)
         {
             if (operation == null) return;
             e.Cancel = true;
-            operation.Cancel();
+            if (cancel.Enabled) operation.Cancel();
         };
     }
 
@@ -185,22 +183,60 @@ internal sealed class IsoSetup : Form
         }
     }
 
-    private async Task LaunchWriter(CancellationToken token)
+    private async Task WriteUsb(CancellationToken token)
     {
-        status.Text = "Preparing the USB writer…";
+        status.Text = "Checking the saved image and looking for USB drives…";
         await VerifyFile(imagePath, imageHash, token);
-        var release = await Latest(Rufus, token);
-        var writer = release.assets.SingleOrDefault(a => Regex.IsMatch(a.name, @"^rufus-\d+\.\d+\.exe$"));
-        if (writer == null || writer.digest == null || !Regex.IsMatch(writer.digest, @"^sha256:[a-fA-F0-9]{64}$"))
-            throw new IOException("The official Rufus release did not provide a verified x64 executable.");
-        string directory = Path.Combine(Path.GetTempPath(), "auin-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(directory);
-        string path = Path.Combine(directory, writer.name);
-        await SaveAsset(Rufus, release, writer, path, token, null);
-        await VerifyFile(path, writer.digest.Substring(7), token);
+        var devices = await Task.Run(() => UsbWriter.Discover(), token);
         token.ThrowIfCancellationRequested();
-        Process.Start(new ProcessStartInfo(path, "-i \"" + imagePath + "\"") { UseShellExecute = true });
-        status.Text = "In Rufus, select your USB under Device, click Start, and confirm erasing that drive. Choose DD Image mode if prompted.";
+
+        UsbWriter.Disk target;
+        using (var chooser = new Form
+        {
+            Text = "Choose the USB drive to erase",
+            StartPosition = FormStartPosition.CenterParent,
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            MaximizeBox = false,
+            MinimizeBox = false,
+            BackColor = Ink,
+            ForeColor = Paper,
+            Font = Font,
+            ClientSize = new Size(540, 152)
+        })
+        {
+            var label = new Label { Text = "All existing data on the selected USB drive will be erased." };
+            label.SetBounds(18, 18, 502, 32);
+            var list = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+            list.SetBounds(18, 54, 502, 29);
+            foreach (var device in devices) list.Items.Add(device);
+            var start = new Button { Text = "Erase and write", DialogResult = DialogResult.OK };
+            var back = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel };
+            start.Enabled = false;
+            start.SetBounds(260, 102, 125, 32);
+            back.SetBounds(395, 102, 125, 32);
+            list.SelectedIndexChanged += delegate { start.Enabled = list.SelectedItem != null; };
+            if (devices.Count == 0) label.Text = "No writable USB drive found. Plug one in, then try again.";
+            chooser.CancelButton = back;
+            chooser.Controls.AddRange(new Control[] { label, list, start, back });
+            if (chooser.ShowDialog(this) != DialogResult.OK)
+            {
+                status.Text = "ISO ready. Plug in a USB drive and choose Make bootable USB.";
+                return;
+            }
+            target = (UsbWriter.Disk)list.SelectedItem;
+        }
+
+        token.ThrowIfCancellationRequested();
+        cancel.Enabled = false;
+        status.Text = "Writing the bootable USB. Keep it connected.";
+        var progress = new Progress<int>(value =>
+        {
+            meter.Value = value;
+            if (value >= 50) status.Text = "Reading back the USB to verify the image…";
+        });
+        await Task.Run(() => UsbWriter.WriteImage(target, imagePath, imageHash, progress));
+        meter.Value = 100;
+        status.Text = "USB verified. Safely eject it, then boot the worker from the USB.";
     }
 
     private static async Task<Release> Latest(string repo, CancellationToken token)
