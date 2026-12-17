@@ -19,7 +19,8 @@ jobs:
         shell: pwsh
         run: |
           $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-          & $compiler /nologo /target:exe /platform:anycpu /reference:System.Windows.Forms.dll /out:AUIN-ISO-Downloader.exe windows/IsoDownloader.cs
+          $source = Join-Path $env:GITHUB_WORKSPACE 'windows\IsoDownloader.cs'
+          & $compiler /nologo /target:exe /platform:anycpu /reference:System.Windows.Forms.dll /out:AUIN-ISO-Downloader.exe $source
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not (Test-Path AUIN-ISO-Downloader.exe)) { throw 'Missing downloader executable' }
           [Reflection.AssemblyName]::GetAssemblyName((Resolve-Path AUIN-ISO-Downloader.exe).Path) | Out-Null
