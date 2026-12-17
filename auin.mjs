@@ -12,7 +12,8 @@ import { pairingKey, seal, open } from './crypto.mjs';
 import { loadWorker } from './ledger.mjs';
 import { registryInfo, confirmedMembership } from './chain.mjs';
 
-const workerMode = process.argv.includes('--worker');
+const privateWeb = process.argv.includes('--web-worker');
+const workerMode = privateWeb || process.argv.includes('--worker');
 const kiosk = process.env.AUIN_KIOSK === '1';
 let sharedWorker;
 let shareError;
@@ -309,7 +310,19 @@ if (workerMode) {
   const key = pairingKey(code);
   const worker = await loadWorker(workerDirectory);
   const seen = new Map();
+  const origins = new Set(['https://skinteractive.online', 'https://www.skinteractive.online', 'https://auin-docs.vercel.app']);
   const httpWorker = server(async (req, res) => {
+    if (privateWeb && req.headers.origin) {
+      if (!origins.has(req.headers.origin)) throw new RequestError(403, 'Origin is not allowed.');
+      res.setHeader('access-control-allow-origin', req.headers.origin);
+      res.setHeader('vary', 'Origin');
+      if (req.method === 'OPTIONS' && ['/info', '/chat'].includes(req.url)) {
+        res.setHeader('access-control-allow-methods', 'POST');
+        res.setHeader('access-control-allow-headers', 'content-type');
+        res.writeHead(204).end();
+        return;
+      }
+    }
     if (req.method !== 'POST' || !['/info', '/chat'].includes(req.url)) throw new RequestError(404, 'Unknown worker endpoint.');
     const packet = await readBody(req);
     const now = Date.now();
@@ -333,7 +346,7 @@ if (workerMode) {
     res.writeHead(200, { 'content-type': 'text/plain', 'cache-control': 'no-store' });
     res.end(encode(info));
   });
-  httpWorker.listen(workerPort, '0.0.0.0');
+  httpWorker.listen(workerPort, privateWeb ? '127.0.0.1' : '0.0.0.0');
   await once(httpWorker, 'listening');
   const socket = dgram.createSocket('udp4');
   socket.on('error', error => console.error('Discovery unavailable. Use the worker address manually.', error.message));
@@ -346,10 +359,11 @@ if (workerMode) {
       socket.send(reply, from.port, from.address, () => {});
     } catch { /* Ignore unrelated packets. */ }
   });
-  socket.bind(discoveryPort);
+  if (!privateWeb) socket.bind(discoveryPort);
   process.send?.('ready');
   if (process.send) process.on('disconnect', () => process.exit(0));
-  console.log('AUIN worker port ' + workerPort + ' | Discovery UDP ' + discoveryPort + '\nPairing code: ' + code);
+  if (privateWeb) console.log('Private web worker at http://127.0.0.1:' + workerPort);
+  console.log('AUIN worker port ' + workerPort + (privateWeb ? '' : ' | Discovery UDP ' + discoveryPort) + '\nPairing code: ' + code);
   for (const entry of Object.values(networkInterfaces()).flat()) {
     if (entry.family === 'IPv4' && !entry.internal) console.log('Worker address: ' + entry.address + ':' + workerPort);
   }

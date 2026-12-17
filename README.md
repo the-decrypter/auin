@@ -1,4 +1,4 @@
-# AUIN
+# AUIN — AI Utility and Inference Network
 
 [Website](https://skinteractive.online/)
 
@@ -23,6 +23,15 @@ The Windows launchers check the latest published stable GitHub release on startu
 Both PCs should be on the same trusted home network. If discovery fails, check for guest Wi-Fi isolation and allow Node on the worker's private Windows network. Discovery uses UDP 7274 and chat uses TCP 7273. Leave Ollama itself on loopback port 11434. Share the pairing code privately. Restarting the worker generates a new code unless you supply a strong 32-byte base64url code in `AUIN_PAIR_CODE`.
 
 You can volunteer a worker to friends over an existing private VPN. Exchange the VPN IPv4 address and pairing code privately and limit TCP 7273 to trusted VPN peers with your firewall. Broadcast discovery covers the local subnet. Keep the worker port off the public internet. The worker operator can access prompts processed on that computer. AUIN encrypts requests and reply frames between paired computers; discovery exposes the worker's hostname and address on the LAN.
+
+## Internet workers
+
+1. Connect the worker and the client device to the same private Tailscale network. Start Ollama on the worker and install a model.
+2. Run `node auin.mjs --web-worker` in the extracted AUIN directory. It listens on loopback and prints the pairing code.
+3. Use [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) to provide a private HTTPS proxy for `http://127.0.0.1:7273`. Share the resulting HTTPS address and pairing code with authorized users.
+4. Open [AUIN Online](https://skinteractive.online/online.html), enter both values, and select one of the worker's models. Approve the browser's local network permission if prompted. The Windows `AUIN.exe` launcher can open the same online chat.
+
+The website is static, and inference and prompts go to the paired PC. Access is controlled by the Tailscale network and the worker's pairing code. This path is separate from public enrollment. The Windows launcher is unsigned.
 
 ## Model choices
 

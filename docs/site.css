@@ -30,3 +30,8 @@ footer{padding:0 0 36px;font-size:.9rem}
 @media(max-width:660px){.opening,.network,.install-row{grid-template-columns:1fr;gap:13px}.opening{padding:55px 0}.install-row a{justify-self:start}.routes div{grid-template-columns:1fr 1fr}}
 
 .install-row .download{padding:0 14px;background:var(--accent);color:#211509;border-radius:3px;text-decoration:none}.download:hover{text-decoration:underline}
+.online{padding:40px 0 56px;max-width:720px}.online h1{font-size:clamp(2.3rem,7vw,3.75rem);margin-bottom:28px}
+.online form{display:grid;gap:12px;margin-bottom:16px}.online form[hidden],.online [hidden]{display:none}
+.online label{display:grid;gap:4px;color:var(--muted)}.online input,.online select,.online textarea,.online button{min-height:42px;font:inherit;padding:8px 10px;border:1px solid #666354;border-radius:3px;color:inherit;background:#22221e}
+.online button{justify-self:start;cursor:pointer}.online button:disabled{opacity:.55;cursor:default}.online button:focus-visible,.online input:focus-visible,.online select:focus-visible,.online textarea:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.online output{display:block;margin:16px 0;color:var(--muted)}.online article{border-left:1px solid var(--line);padding-left:16px;margin:12px 0;overflow-wrap:anywhere;white-space:pre-wrap}

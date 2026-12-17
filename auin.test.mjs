@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadWorker, verifyLedger } from './ledger.mjs';
 import { seal } from './crypto.mjs';
+import { request as webRequest } from './docs/worker-protocol.js';
 import { membershipData } from './chain.mjs';
 
 async function listen(server) {
@@ -144,4 +145,24 @@ test('local and LAN inference, discovery, authentication and signed receipts', {
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   assert.equal(sharing.state, 'off');
+  await start(['--web-worker'], 'Pairing code');
+  const url = 'http://' + address;
+  const preflight = origin => fetch(url + '/info', { method: 'OPTIONS', headers: {
+    origin, 'access-control-request-method': 'POST', 'access-control-request-headers': 'content-type'
+  } });
+  const publicSite = 'https://www.skinteractive.online';
+  const allowed = await preflight(publicSite);
+  assert.equal(allowed.status, 204);
+  assert.equal(allowed.headers.get('access-control-allow-origin'), publicSite);
+  assert.equal((await preflight('https://unrelated.example')).status, 403);
+  const webKey = await crypto.subtle.importKey('raw', key, 'AES-GCM', false, ['encrypt', 'decrypt']);
+  const webWorker = { url, key: webKey };
+  const infoRequest = await webRequest(webWorker, '/info', null);
+  const info = await infoRequest.read(await infoRequest.response.text());
+  assert.equal(info.models[0].name, 'qwen3:0.6b');
+  const chatRequest = await webRequest(webWorker, '/chat', job);
+  const frames = [];
+  for (const line of (await chatRequest.response.text()).trim().split('\n')) frames.push(await chatRequest.read(line));
+  assert.equal(frames.filter(frame => frame.text).map(frame => frame.text).join(''), 'Hello world');
+  assert.equal(frames.at(-1).done, true);
 });
