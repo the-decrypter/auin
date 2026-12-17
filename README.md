@@ -1,5 +1,7 @@
 # AUIN
 
+[Website](https://skinteractive.online/)
+
 AUIN is a lightweight chat app for running open-weight language models with Ollama. Run a small model on a low-memory PC, or use the AI Network to stream chat from a faster computer you pair with.
 
 ## Windows quick start
