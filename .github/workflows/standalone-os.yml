@@ -1,0 +1,89 @@
+name: Build standalone AUIN OS preview
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - os/buildroot/**
+      - .github/workflows/standalone-os.yml
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build and boot test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential rsync cpio unzip bc file wget libncurses-dev python3 qemu-system-x86 ovmf
+      - name: Build project-owned Linux disk image
+        run: |
+          curl -fsSLO --retry 3 https://buildroot.org/downloads/buildroot-2025.02.21.tar.xz
+          tar -xf buildroot-2025.02.21.tar.xz
+          cd buildroot-2025.02.21
+          make pc_x86_64_efi_defconfig
+          sed -i \
+            -e 's/^BR2_TARGET_GENERIC_GETTY=y$/# BR2_TARGET_GENERIC_GETTY is not set/' \
+            -e 's/^BR2_TARGET_GENERIC_HOSTNAME=.*/BR2_TARGET_GENERIC_HOSTNAME="auin"/' \
+            -e 's/^BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE=.*/BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE="6.12.122"/' \
+            -e 's/^BR2_TARGET_ROOTFS_EXT2_SIZE=.*/BR2_TARGET_ROOTFS_EXT2_SIZE="256M"/' \
+            .config
+          make olddefconfig
+          sed -i 's/"Buildroot"/"AUIN OS"/; s/set timeout="5"/set timeout="0"/; s/console=tty1/console=tty1 quiet loglevel=0/' board/pc/grub-efi.cfg
+          cat >> board/pc/linux.config <<'EOF'
+          CONFIG_BLK_DEV_NVME=y
+          CONFIG_SATA_AHCI=y
+          CONFIG_EFI_STUB=y
+          CONFIG_DRM_SIMPLEDRM=y
+          CONFIG_DRM_FBDEV_EMULATION=y
+          CONFIG_FRAMEBUFFER_CONSOLE=y
+          EOF
+          cat >> board/pc/post-build.sh <<'EOF'
+
+          sed -i '/::respawn:.*getty/d' "$TARGET_DIR/etc/inittab"
+          printf '%s\n' 'tty1::respawn:/usr/bin/auin-console' 'ttyS0::once:/bin/echo AUIN_CONSOLE_READY' >> "$TARGET_DIR/etc/inittab"
+          cat > "$TARGET_DIR/etc/os-release" <<'OS_RELEASE'
+          NAME="AUIN OS"
+          ID=auin
+          PRETTY_NAME="AUIN OS (standalone preview)"
+          VERSION_ID="0"
+          OS_RELEASE
+          EOF
+          export AUIN_CONSOLE="$GITHUB_WORKSPACE/os/buildroot/auin-console"
+          cat >> board/pc/post-build.sh <<'EOF'
+          install -Dm755 "$AUIN_CONSOLE" "$TARGET_DIR/usr/bin/auin-console"
+          EOF
+          make -j"$(nproc)"
+      - name: Boot the raw image in a UEFI VM
+        run: |
+          image=buildroot-2025.02.21/output/images/disk.img
+          cp /usr/share/OVMF/OVMF_VARS_4M.fd ./OVMF_VARS.fd
+          qemu-system-x86_64 -display none -monitor none -serial file:boot.log -m 512 \
+            -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
+            -drive if=pflash,format=raw,file=OVMF_VARS.fd \
+            -drive file="$image",if=virtio,format=raw,snapshot=on \
+            -netdev user,id=lan -device virtio-net-pci,netdev=lan &
+          vm=$!
+          trap 'kill "$vm" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 90); do
+            if grep -q 'AUIN_CONSOLE_READY' boot.log; then exit 0; fi
+            if ! kill -0 "$vm" 2>/dev/null; then break; fi
+            sleep 2
+          done
+          cat boot.log
+          exit 1
+      - name: Package the boot-tested preview
+        run: |
+          mkdir preview
+          cp buildroot-2025.02.21/output/images/disk.img preview/AUIN-standalone-x86_64.img
+          cd preview
+          sha256sum AUIN-standalone-x86_64.img > AUIN-standalone-x86_64.img.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AUIN-standalone-UEFI-preview
+          path: preview/
+          if-no-files-found: error
