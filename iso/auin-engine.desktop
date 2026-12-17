@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Set Up AUIN Model Engine
+Exec=/opt/auin/setup-engine.sh
+Terminal=true
+Icon=system-software-install

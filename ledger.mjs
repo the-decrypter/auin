@@ -46,7 +46,7 @@ export async function loadWorker(directory) {
   }
   if (!Array.isArray(blocks) || !verifyLedger(blocks, keys.publicKey)) throw new Error('Worker receipt ledger failed verification.');
   return {
-    id: digest(keys.publicKey).slice(0, 24),
+    id: digest(keys.publicKey),
     summary: () => ({
       jobs: blocks.length,
       tokens: blocks.reduce((total, block) => total + block.tokens, 0),

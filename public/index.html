@@ -8,7 +8,8 @@
 <script src="/app.js" type="module"></script>
 </head>
 <body>
-<header><div class="brand"><span class="mark">A</span> AUIN</div><span id="connection" class="pill">Checking local engine…</span></header>
+<div id="curtain" tabindex="0" aria-label="Press any key to open AUIN"></div>
+<header><div class="brand"><span class="mark">A</span> AUIN</div><div class="header-actions"><button id="preferences" class="secondary">Settings</button><span id="connection" class="pill">Checking local engine…</span></div></header>
 <main>
 <aside>
   <section>
@@ -51,5 +52,34 @@
   </div>
 </section>
 </main>
+<dialog id="settings" aria-labelledby="settings-title">
+  <form method="dialog" class="section-head"><h2 id="settings-title">Settings</h2><button class="secondary">Close</button></form>
+  <p><strong>Use AI models</strong></p>
+  <p>Chat on this computer or use a model on a paired worker.</p>
+  <button id="client-mode" class="secondary">Open chat</button>
+  <p><strong>Become an AI Sourcer</strong></p>
+  <p>Join the public blockchain before adding this PC to the service. You can also share privately with people you pair with.</p>
+  <div class="header-actions sharing-actions">
+    <button id="share" class="secondary">Start private sharing</button>
+    <button id="reveal" class="secondary" hidden>Reveal pairing code</button>
+  </div>
+  <output id="sharing-state" aria-live="polite"></output>
+  <details>
+    <summary>Public blockchain membership</summary>
+    <p id="registry-status" aria-live="polite"></p>
+    <label for="worker-id">Worker ID</label><input id="worker-id" readonly>
+    <label for="registry-wallet">Registered public wallet</label>
+    <input id="registry-wallet" placeholder="0x…" autocomplete="off">
+    <div class="header-actions sharing-actions">
+      <button id="join-chain" class="secondary" disabled>Join public blockchain</button>
+      <button id="verify-chain" class="secondary" disabled>Verify membership and share</button>
+      <button id="leave-chain" class="secondary" disabled>Leave public registry</button>
+    </div>
+    <p><a id="registry-link" target="_blank" rel="noopener noreferrer" hidden>View public registry</a></p>
+  </details>
+  <output id="share-secret" hidden></output>
+  <p>Pairing codes stay visible only in this session when you choose to reveal them. Model choices come from the selected Ollama installation.</p>
+  <button id="lock-screen" class="secondary" hidden>Hide console</button>
+</dialog>
 </body>
 </html>

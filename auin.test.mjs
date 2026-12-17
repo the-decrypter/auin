@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadWorker, verifyLedger } from './ledger.mjs';
 import { seal } from './crypto.mjs';
+import { membershipData } from './chain.mjs';
 
 async function listen(server) {
   server.listen(0, '127.0.0.1');
@@ -100,6 +101,16 @@ test('local and LAN inference, discovery, authentication and signed receipts', {
     assert.equal(events.filter(item => item.text).map(item => item.text).join(''), 'Hello world');
     assert.deepEqual(events.at(-1), { done: true, tokens: 2, rate: 2 });
   }
+  const registry = await (await post('/api/sharing', { action: 'registry' })).json();
+  assert.match(registry.id, /^0x[a-f0-9]{64}$/);
+  assert.equal(membershipData('0x' + '1'.repeat(40), registry.id), '0xb7424c44' + '0'.repeat(24) + '1'.repeat(40) + registry.id.slice(2));
+  assert.throws(() => membershipData('0x1234', registry.id));
+  if (!registry.registry) {
+    const rejected = await post('/api/sharing', { action: 'start-public', owner: '0x' + '1'.repeat(40) });
+    assert.equal(rejected.status, 503);
+    assert.equal((await (await post('/api/sharing', { action: 'status' })).json()).state, 'off');
+  }
+
   const paired = await (await post('/api/peer', { address, code })).json();
   assert.equal(paired.receipts.jobs, 1);
   assert.equal((await loadWorker(directory)).summary().tokens, 2);
@@ -108,4 +119,29 @@ test('local and LAN inference, discovery, authentication and signed receipts', {
   assert.equal(verifyLedger(blocks, publicKey), true);
   blocks[0].tokens++;
   assert.equal(verifyLedger(blocks, publicKey), false);
+
+  const standalone = children.find(child => child.spawnargs.includes('--worker'));
+  const stopped = once(standalone, 'exit');
+  standalone.kill();
+  await stopped;
+  const started = await (await post('/api/sharing', { action: 'start' })).json();
+  assert.equal(started.mode, 'private');
+  let sharing;
+  for (let tries = 0; tries < 30; tries++) {
+    sharing = await (await post('/api/sharing', { action: 'status' })).json();
+    if (sharing.state === 'ready') break;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.equal(sharing.state, 'ready');
+  assert.equal(sharing.code, undefined);
+  const revealed = await (await post('/api/sharing', { action: 'reveal' })).json();
+  assert.match(revealed.code, /^[A-Za-z0-9_-]{43}$/);
+  assert.equal((await post('/api/peer', { address, code: revealed.code })).status, 200);
+  await post('/api/sharing', { action: 'stop' });
+  for (let tries = 0; tries < 30; tries++) {
+    sharing = await (await post('/api/sharing', { action: 'status' })).json();
+    if (sharing.state === 'off') break;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.equal(sharing.state, 'off');
 });

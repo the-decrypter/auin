@@ -209,5 +209,123 @@ el('chat').addEventListener('submit', async event => {
   } finally { running = undefined; controls(); el('prompt').focus(); }
 });
 
+const settings = el('settings');
+let sharingState = 'off';
+let sharingPoll;
+let registry;
+let publicAction = false;
+
+function registryControls() {
+  el('join-chain').disabled = !registry?.registry || !window.ethereum || publicAction;
+  el('leave-chain').disabled = el('join-chain').disabled;
+  el('verify-chain').disabled = !registry?.registry || sharingState !== 'off' || publicAction;
+}
+
+async function loadRegistry() {
+  try {
+    registry = await json('/api/sharing', { action: 'registry' });
+    el('worker-id').value = registry.id;
+    el('registry-link').hidden = !registry.explorer;
+    if (registry.explorer) el('registry-link').href = registry.explorer;
+    el('registry-status').textContent = registry.registry ?
+      registry.label + (window.ethereum ? ' · Connect a wallet to join.' : ' · Use a wallet browser to join, then enter its address here to verify.') :
+      'The public Base Sepolia registry is awaiting deployment.';
+  } catch { el('registry-status').textContent = 'Unable to load this worker identity.'; }
+  registryControls();
+}
+
+async function submitMembership(action) {
+  if (publicAction) return;
+  publicAction = true;
+  registryControls();
+  try {
+    if (action === 'verify') {
+      const owner = el('registry-wallet').value.trim();
+      if (!/^0x[a-f0-9]{40}$/i.test(owner)) throw new Error('Enter the registered wallet address.');
+      await json('/api/sharing', { action: 'start-public', owner });
+      el('registry-status').textContent = 'Public membership verified. Starting worker.';
+      await sharing('status');
+    } else {
+      const ethereum = window.ethereum;
+      const [owner] = await ethereum.request({ method: 'eth_requestAccounts' });
+      if (!owner) throw new Error('Connect a wallet first.');
+      if (await ethereum.request({ method: 'eth_chainId' }) !== registry.chainId) {
+        await ethereum.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: registry.chainId }] });
+      }
+      await ethereum.request({ method: 'eth_sendTransaction', params: [{
+        from: owner, to: registry.registry, data: action === 'join' ? registry.joinData : registry.leaveData, value: '0x0'
+      }] });
+      el('registry-wallet').value = owner;
+      el('registry-status').textContent = action === 'join' ?
+        'Join transaction submitted. Wait for a safe block, then verify membership.' :
+        'Leave transaction submitted. Stop sharing now if you want the worker to go offline immediately.';
+    }
+  } catch (error) { el('registry-status').textContent = error.message; }
+  finally { publicAction = false; registryControls(); }
+}
+el('join-chain').addEventListener('click', () => submitMembership('join'));
+el('verify-chain').addEventListener('click', () => submitMembership('verify'));
+el('leave-chain').addEventListener('click', () => submitMembership('leave'));
+
+async function sharing(action) {
+  try {
+    const state = await json('/api/sharing', { action });
+    sharingState = state.state;
+    el('share').disabled = state.state === 'starting' || state.state === 'stopping';
+    el('share').textContent = state.state === 'off' ? 'Start private sharing' : state.state === 'ready' ? 'Stop sharing' : 'Please wait…';
+    el('reveal').hidden = state.state !== 'ready';
+    registryControls();
+    el('sharing-state').textContent = state.error || (state.state === 'ready' ? (state.mode === 'public' ? 'Public membership confirmed. Serving paired computers.' : 'Sharing privately with paired computers.') : 'Sharing is ' + state.state + '.');
+    if (state.code && settings.open) {
+      el('share-secret').textContent = (state.addresses.join(' · ') || 'No LAN address') + ' | Pairing code: ' + state.code;
+      el('share-secret').hidden = false;
+      el('reveal').textContent = 'Hide pairing code';
+    } else if (state.state !== 'ready' || !settings.open) hideSecret();
+  } catch (error) { el('sharing-state').textContent = error.message; }
+}
+
+function hideSecret() {
+  el('share-secret').hidden = true;
+  el('share-secret').textContent = '';
+  el('reveal').textContent = 'Reveal pairing code';
+}
+
+function openSettings() {
+  if (settings.open) return;
+  settings.showModal();
+  loadRegistry();
+  sharing('status');
+  sharingPoll = setInterval(() => sharing('status'), 1500);
+}
+el('preferences').addEventListener('click', openSettings);
+settings.addEventListener('close', () => { clearInterval(sharingPoll); hideSecret(); });
+el('client-mode').addEventListener('click', () => { settings.close(); el('prompt').focus(); });
+el('share').addEventListener('click', () => sharing(sharingState === 'ready' ? 'stop' : 'start'));
+el('reveal').addEventListener('click', () => {
+  if (el('share-secret').hidden) sharing('reveal');
+  else hideSecret();
+});
+if (document.body.dataset.kiosk === 'true') {
+  el('lock-screen').hidden = false;
+  const curtain = el('curtain');
+  const revealConsole = event => {
+    if (!document.body.classList.contains('kiosk')) return;
+    event.preventDefault();
+    document.body.classList.remove('kiosk');
+    openSettings();
+  };
+  document.addEventListener('keydown', revealConsole);
+  curtain.addEventListener('click', revealConsole);
+  el('lock-screen').addEventListener('click', () => {
+    settings.close();
+    document.body.classList.add('kiosk');
+    curtain.focus();
+  });
+  curtain.focus();
+} else if (!sessionStorage.getItem('auin-mode-chosen')) {
+  openSettings();
+  settings.addEventListener('close', () => sessionStorage.setItem('auin-mode-chosen', '1'), { once: true });
+}
+
 refresh();
 scan();

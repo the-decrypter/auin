@@ -5,6 +5,8 @@ where node >nul 2>nul || (
   pause
   exit /b 1
 )
+set "AUIN_APP=%~dp0"
+for /f "usebackq delims=" %%i in (`powershell.exe -NoProfile -File "%~dp0Select-Release.ps1"`) do set "AUIN_APP=%%i"
 where ollama >nul 2>nul && start "Ollama" /min ollama serve
-node auin.mjs --worker
+node "%AUIN_APP%\auin.mjs" --worker
 pause

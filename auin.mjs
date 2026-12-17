@@ -1,15 +1,77 @@
 import http from 'node:http';
 import dgram from 'node:dgram';
+import { fork } from 'node:child_process';
 import { hostname, homedir, networkInterfaces } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
 import { once } from 'node:events';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { isIPv4 } from 'node:net';
 import { pairingKey, seal, open } from './crypto.mjs';
 import { loadWorker } from './ledger.mjs';
+import { registryInfo, confirmedMembership } from './chain.mjs';
 
 const workerMode = process.argv.includes('--worker');
+const kiosk = process.env.AUIN_KIOSK === '1';
+let sharedWorker;
+let shareError;
+let consoleWorker;
+const workerDirectory = process.env.AUIN_DATA_DIR || join(homedir(), '.auin');
+const getConsoleWorker = () => consoleWorker ??= loadWorker(workerDirectory).catch(error => {
+  consoleWorker = undefined;
+  throw error;
+});
+function sharingStatus(reveal = false) {
+  return {
+    state: sharedWorker?.state ?? 'off', mode: sharedWorker?.mode, error: shareError,
+    ...(reveal && sharedWorker?.state === 'ready' ? {
+      code: sharedWorker.code,
+      addresses: Object.values(networkInterfaces()).flat()
+        .filter(entry => entry.family === 'IPv4' && !entry.internal)
+        .map(entry => entry.address + ':' + workerPort)
+    } : {})
+  };
+}
+
+function startSharing(mode = 'private', owner, workerId) {
+  if (sharedWorker) return;
+  const code = makeCode();
+  const child = fork(fileURLToPath(import.meta.url), ['--worker'], {
+    env: { ...process.env, AUIN_PAIR_CODE: code }, silent: true, windowsHide: true
+  });
+  const worker = { child, code, mode, state: 'starting' };
+  const revalidate = mode === 'public' ? setInterval(async () => {
+    try {
+      const active = await confirmedMembership(owner, workerId);
+      if (!active && sharedWorker === worker) {
+        stopSharing();
+        shareError = 'Public membership was removed. Sharing stopped.';
+      }
+    } catch { /* Preserve the last confirmed state during an RPC outage. */ }
+  }, 60_000) : undefined;
+  sharedWorker = worker;
+  shareError = undefined;
+  child.stdout.resume();
+  child.stderr.pipe(process.stderr, { end: false });
+  child.on('message', message => {
+    if (message === 'ready' && worker.state === 'starting') worker.state = 'ready';
+  });
+  const clear = () => {
+    clearInterval(revalidate);
+    if (sharedWorker !== worker) return;
+    if (worker.state !== 'stopping') shareError = 'Sharing stopped. Check if another worker is already using the port.';
+    sharedWorker = undefined;
+  };
+  child.once('error', clear);
+  child.once('exit', clear);
+}
+
+function stopSharing() {
+  if (!sharedWorker) return;
+  sharedWorker.state = 'stopping';
+  sharedWorker.child.kill();
+}
 const port = Number(process.env.AUIN_PORT || 7272);
 const workerPort = Number(process.env.AUIN_WORKER_PORT || 7273);
 const discoveryPort = Number(process.env.AUIN_DISCOVERY_PORT || 7274);
@@ -238,7 +300,7 @@ async function* proxyChat(remoteCall) {
 if (workerMode) {
   const code = process.env.AUIN_PAIR_CODE || makeCode();
   const key = pairingKey(code);
-  const worker = await loadWorker(process.env.AUIN_DATA_DIR || join(homedir(), '.auin'));
+  const worker = await loadWorker(workerDirectory);
   const seen = new Map();
   const httpWorker = server(async (req, res) => {
     if (req.method !== 'POST' || !['/info', '/chat'].includes(req.url)) throw new RequestError(404, 'Unknown worker endpoint.');
@@ -278,6 +340,8 @@ if (workerMode) {
     } catch { /* Ignore unrelated packets. */ }
   });
   socket.bind(discoveryPort);
+  process.send?.('ready');
+  if (process.send) process.on('disconnect', () => process.exit(0));
   console.log('AUIN worker port ' + workerPort + ' | Discovery UDP ' + discoveryPort + '\nPairing code: ' + code);
   for (const entry of Object.values(networkInterfaces()).flat()) {
     if (entry.family === 'IPv4' && !entry.internal) console.log('Worker address: ' + entry.address + ':' + workerPort);
@@ -292,13 +356,34 @@ if (workerMode) {
     const index = names.indexOf(req.url);
     if (req.method === 'GET' && index !== -1) {
       res.writeHead(200, { 'content-type': ['text/html', 'text/css', 'text/javascript'][index] + '; charset=utf-8' });
-      return res.end(files[index]);
+      const content = index === 0 && kiosk ?
+        files[index].toString().replace('<body>', '<body class="kiosk" data-kiosk="true">') : files[index];
+      return res.end(content);
     }
     if (req.method === 'GET' && req.url === '/api/discover') return json(res, await discover());
     if (req.method === 'GET' && req.url === '/api/models') return json(res, await models(signalFor(res, 5000)));
     if (req.method !== 'POST' || req.headers.origin !== uiOrigin ||
         req.headers['content-type']?.split(';')[0] !== 'application/json') throw new RequestError(404, 'Unknown endpoint.');
     const data = await readBody(req);
+    if (req.url === '/api/sharing') {
+      if (data.action === 'start') startSharing();
+      if (data.action === 'registry') {
+        const worker = await getConsoleWorker();
+        return json(res, registryInfo(worker.id));
+      }
+      if (data.action === 'start-public') {
+        if (sharedWorker) throw new RequestError(409, 'Stop the current sharing session to change modes.');
+        const worker = await getConsoleWorker();
+        const id = registryInfo(worker.id).id;
+        let active;
+        try { active = await confirmedMembership(data.owner, id); }
+        catch (error) { throw new RequestError(503, error.message); }
+        if (!active) throw new RequestError(409, 'No confirmed membership yet. Approve Join in your wallet and wait for a safe block.');
+        startSharing('public', data.owner, id);
+      }
+      if (data.action === 'stop') stopSharing();
+      return json(res, sharingStatus(data.action === 'reveal'));
+    }
     const signal = signalFor(res, req.url === '/api/peer' ? 8000 : 300_000);
     if (req.url === '/api/chat') {
       const events = data.address ? proxyChat(remote(data.address, data.code, '/chat', { model: data.model, messages: data.messages, context: data.context, reasoning: data.reasoning }, signal)) : generate(data, signal);

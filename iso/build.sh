@@ -12,14 +12,18 @@ lb config --distribution trixie --architecture amd64 --binary-images iso-hybrid 
   --debian-installer live --debian-installer-gui true --apt-recommends true
 
 app=config/includes.chroot/opt/auin
-mkdir -p "$app" config/package-lists config/includes.chroot/etc/skel/Desktop config/includes.chroot/usr/share/applications
-cp "$root"/{auin,crypto,ledger}.mjs "$app/"
+mkdir -p "$app" config/package-lists config/includes.chroot/etc/skel/Desktop config/includes.chroot/usr/share/applications config/includes.chroot/etc/xdg/autostart
+cp "$root"/{auin,crypto,ledger,chain}.mjs "$app/"
 cp -r "$root/public" "$app/"
-install -m 755 "$root"/iso/{setup-engine,launch}.sh "$app/"
+mkdir -p "$app/chain"
+cp "$root/chain/config.json" "$app/chain/"
+install -m 755 "$root"/iso/{setup-engine,launch,kiosk}.sh "$app/"
 install -m 755 "$root/iso/AUIN.desktop" config/includes.chroot/etc/skel/Desktop/
 install -m 755 "$root/iso/AUIN-Worker.desktop" config/includes.chroot/etc/skel/Desktop/
 install -m 644 "$root"/iso/AUIN*.desktop config/includes.chroot/usr/share/applications/
-printf '%s\n' task-xfce-desktop nodejs curl ca-certificates zstd xdg-utils network-manager-gnome \
+install -m 644 "$root/iso/auin-kiosk.desktop" config/includes.chroot/etc/xdg/autostart/
+install -m 644 "$root/iso/auin-engine.desktop" config/includes.chroot/usr/share/applications/
+printf '%s\n' task-xfce-desktop firefox-esr nodejs curl ca-certificates zstd xdg-utils network-manager-gnome \
   firmware-linux-nonfree > config/package-lists/auin.list.chroot
 if [[ "${AUIN_ISO_NVIDIA:-0}" == 1 ]]; then
   printf '%s\n' linux-headers-amd64 nvidia-driver nvidia-smi >> config/package-lists/auin.list.chroot

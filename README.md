@@ -10,6 +10,8 @@ AUIN is a lightweight chat app for running open-weight language models with Olla
 
 A computer that only uses a remote worker needs Node.js and AUIN. Its local model engine can remain absent.
 
+The Windows launchers check the latest published stable GitHub release on startup. When it includes the official AUIN-Windows.zip asset, the launcher verifies its GitHub SHA-256 digest and starts a versioned local copy. Active sessions keep running their current version until restart. Set AUIN_NO_UPDATE=1 for an offline launch. The release workflow packages the asset when a stable release is published.
+
 ## AI Network
 
 1. On the faster PC, install Ollama and pull a model with `ollama pull qwen3:8b`. Open **Start-Worker.cmd** and copy the pairing code from its terminal.
@@ -31,11 +33,15 @@ You can volunteer a worker to friends over an existing private VPN. Exchange the
 
 Model download sizes and working memory are different. Context, display usage and other apps affect available VRAM. AUIN starts supported Qwen3 presets with reasoning disabled for shorter replies. Turn on **Enable model reasoning** when you want the model to spend more time on difficult questions. The AUIN chat shows generation tokens per second after each reply, including reasoning tokens. Compare the same model, prompt, and context, and account for the first reply's model load. Every chat runs on a single selected computer. [Ollama model tags](https://ollama.com/library/qwen3/tags) · [GPU support](https://docs.ollama.com/gpu) · [Ollama FAQ](https://docs.ollama.com/faq)
 
+## Public blockchain membership
+
+Adding a PC to the public service requires joining the [AUIN registry](chain/README.md) from an EVM wallet and verifying the confirmed transaction in Settings. The configured target is Base Sepolia, a public testnet. Deployment is required before public enrollment is available. Private sharing and local inference are available independently.
+
 ## Contribution receipts
 
 Each volunteer worker maintains an append-only sequence of SHA-256-linked receipts signed with its Ed25519 identity. Receipts record completed remote jobs, timestamps, and generated token counts. The local ledger is verified at worker startup. A paired client can see the worker's totals. Prompts and replies are left out of the ledger.
 
-This is a worker-local ledger. Public discovery, distributed consensus, a transferable coin, and independent proof of work are outside this prototype. A worker can sign its own claims.
+This is a worker-local ledger. The separate public membership registry uses an existing public blockchain for consensus. It requires a deployed contract and a confirmed Join transaction before AUIN starts public sharing. Public discovery of reachable inference endpoints, a transferable coin, and independent proof of work are outside this prototype. A worker can sign its own claims. Contribution totals are informational and do not unlock a plan. AUIN lists locally installed Ollama models so you can choose the model and license that suit you. Only the private inference endpoints are exposed; website accounts and remote desktop or shell access are outside the current app.
 
 ## Install to an SSD or try from USB
 
@@ -52,7 +58,9 @@ Compare the ISO's SHA-256 with the accompanying checksum. Flash it to an empty U
 - **Graphical install (recommended for a dedicated worker).** Install Debian and AUIN to an internal SSD or spare drive. The installer copies the AUIN environment to the selected drive. Back up existing data and verify the destination and partitioning before confirming. Remove the USB after installation and reboot from the installed drive.
 - **Live mode (strongly discouraged for daily use).** Use this for a quick hardware check. The default session discards model downloads and worker receipts on reboot. A typical USB flash drive is also slower than an SSD for loading models.
 
-Open **AUIN Chat** or **AUIN AI Network Worker** from the desktop or application menu. The first launch asks to fetch Ollama from its official source. Models are a separate download. Check the NVIDIA driver with `nvidia-smi` before benchmarking. If you already use Windows on this PC and want to keep it, you can install Node and Ollama and run AUIN directly in Windows. [Debian Live installer](https://live-team.pages.debian.net/live-manual/html/live-manual/customizing-installer.en.html)
+The AUIN console starts fullscreen with a black screen after XFCE signs in. Press any key to open **Settings**. Choose **Open chat**, **Start private sharing**, or **Join public blockchain** under **Become an AI Sourcer**. **Hide console** returns to the black screen while any worker started from that console stays active. Settings reveals the private address and pairing code only on demand. On a fresh ISO, close the console and open **Set Up AUIN Model Engine** in the application menu to install Ollama, then reopen the console or log back in. Models are a separate download. Check the NVIDIA driver with `nvidia-smi` before benchmarking. If you already use Windows on this PC and want to keep it, you can install Node and Ollama and run AUIN directly in Windows. [Debian Live installer](https://live-team.pages.debian.net/live-manual/html/live-manual/customizing-installer.en.html)
+
+The project website source lives in docs/. It can be served by GitHub Pages or imported into Vercel as a static site. It contains download links and setup guidance.
 
 ## Development
 
