@@ -1,0 +1,23 @@
+[Unit]
+Description=AUIN website device connection
+Wants=network-online.target
+After=network-online.target
+ConditionKernelCommandLine=!boot=live
+
+[Service]
+DynamicUser=yes
+StateDirectory=auin-relay
+StateDirectoryMode=0700
+RuntimeDirectory=auin-relay
+RuntimeDirectoryMode=0755
+Environment=AUIN_DATA_DIR=/var/lib/auin-relay
+Environment=AUIN_RELAY_STATUS=/run/auin-relay/status.json
+ExecStart=/usr/bin/node /opt/auin/relay-worker.mjs
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

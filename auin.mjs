@@ -381,7 +381,7 @@ if (workerMode) {
       return res.end(content);
     }
     if (req.method === 'GET' && req.url === '/api/cloud-status' && kiosk) {
-      try { return json(res, JSON.parse(await readFile(join(workerDirectory, 'cloud-status.json'), 'utf8'))); }
+      try { return json(res, JSON.parse(await readFile('/run/auin-relay/status.json', 'utf8'))); }
       catch { return json(res, { message: 'Device activation starts after a permanent installation.' }); }
     }
     if (req.method === 'GET' && req.url === '/api/discover') return json(res, await discover());

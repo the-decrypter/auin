@@ -2,7 +2,7 @@
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 output="$(realpath -m "${1:-$root/dist}")"
-build="$(mktemp -d)"
+build="$(mktemp -d "${TMPDIR:-/var/tmp}/auin-build.XXXXXXXX")"
 mkdir -p "$output"
 cd "$build"
 
@@ -17,7 +17,7 @@ cp "$root"/{auin,crypto,ledger,chain,relay-worker}.mjs "$app/"
 cp -r "$root/public" "$app/"
 mkdir -p "$app/chain"
 cp "$root/chain/config.json" "$app/chain/"
-install -m 755 "$root"/iso/{setup-engine,launch,kiosk,provision-engine}.sh "$app/"
+install -m 755 "$root"/iso/{setup-engine,launch,kiosk,provision-engine,install-starter-model}.sh "$app/"
 install -m 755 "$root/iso/AUIN.desktop" config/includes.chroot/etc/skel/Desktop/
 install -m 755 "$root/iso/AUIN-Worker.desktop" config/includes.chroot/etc/skel/Desktop/
 install -m 644 "$root"/iso/AUIN*.desktop config/includes.chroot/usr/share/applications/
@@ -31,9 +31,11 @@ fi
 system=config/includes.chroot/etc
 mkdir -p "$system"/{apt/apt.conf.d,systemd/system/timers.target.wants,systemd/system/multi-user.target.wants}
 install -m 644 "$root/iso/20auin-auto-upgrades" "$system/apt/apt.conf.d/20auin-auto-upgrades"
-install -m 644 "$root"/iso/auin-{provision.service,provision.timer,ollama.service} "$system/systemd/system/"
+install -m 644 "$root"/iso/auin-{provision.service,provision.timer,ollama.service,relay.service,starter-model.service,starter-model.timer} "$system/systemd/system/"
 ln -s ../auin-provision.timer "$system/systemd/system/timers.target.wants/auin-provision.timer"
 ln -s ../auin-ollama.service "$system/systemd/system/multi-user.target.wants/auin-ollama.service"
+ln -s ../auin-starter-model.timer "$system/systemd/system/timers.target.wants/auin-starter-model.timer"
+ln -s ../auin-relay.service "$system/systemd/system/multi-user.target.wants/auin-relay.service"
 lb build
 install -m 644 live-image-amd64.hybrid.iso "$output/AUIN-boot-install-amd64.iso"
 cd "$output"

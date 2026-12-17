@@ -1,0 +1,17 @@
+[Unit]
+Description=Prepare AUIN's starter model
+After=auin-ollama.service network-online.target
+ConditionKernelCommandLine=!boot=live
+ConditionPathExists=!/var/lib/auin-starter-model/ready
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+StateDirectory=auin-starter-model
+Environment=HOME=/var/lib/auin-starter-model
+Environment=OLLAMA_HOST=127.0.0.1:11434
+ExecStart=/opt/auin/install-starter-model.sh
+TimeoutStartSec=45min
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes

@@ -1,0 +1,10 @@
+[Unit]
+Description=Start or retry AUIN's starter model download
+
+[Timer]
+OnBootSec=45s
+OnUnitInactiveSec=10min
+Unit=auin-starter-model.service
+
+[Install]
+WantedBy=timers.target

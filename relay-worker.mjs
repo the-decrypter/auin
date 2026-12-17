@@ -8,7 +8,7 @@ const endpoint = 'https://www.skinteractive.online/api/device';
 const ollama = 'http://127.0.0.1:' + Number(process.env.AUIN_OLLAMA_PORT || 11434);
 const directory = process.env.AUIN_DATA_DIR || join(homedir(), '.auin');
 const identity = join(directory, 'relay-token');
-const marker = join(directory, 'cloud-status.json');
+const marker = process.env.AUIN_RELAY_STATUS || join(directory, 'cloud-status.json');
 await mkdir(directory, { recursive: true, mode: 0o700 });
 const random = length => randomBytes(length).toString('base64url');
 let credential;
@@ -29,7 +29,7 @@ async function show(value) {
   const content = JSON.stringify(value);
   if (content === lastStatus) return;
   const temporary = marker + '.' + process.pid;
-  await writeFile(temporary, content, { mode: 0o600 });
+  await writeFile(temporary, content, { mode: process.env.AUIN_RELAY_STATUS ? 0o644 : 0o600 });
   await rename(temporary, marker);
   lastStatus = content;
 }
