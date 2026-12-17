@@ -1,30 +1,64 @@
-name: Publish AUIN OS Windows downloader
+name: Publish AUIN OS Setup
 on:
   workflow_dispatch:
   push:
     branches: [main]
     paths:
-      - windows/IsoDownloader.cs
+      - windows/IsoSetup.cs
       - .github/workflows/iso-downloader.yml
 
 permissions:
   contents: write
 
+concurrency:
+  group: auin-os-v0.3.1
+  cancel-in-progress: false
+
 jobs:
-  publish:
+  compile:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Compile standalone Windows executable
+      - name: Compile graphical Windows setup
         shell: pwsh
         run: |
           $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-          $source = Join-Path $env:GITHUB_WORKSPACE 'windows\IsoDownloader.cs'
-          & $compiler /nologo /target:exe /platform:anycpu /reference:System.Windows.Forms.dll /out:AUIN-ISO-Downloader.exe $source
+          $source = Join-Path $env:GITHUB_WORKSPACE 'windows\IsoSetup.cs'
+          & $compiler /nologo /target:winexe /platform:anycpu /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Net.Http.dll /reference:System.Web.Extensions.dll /out:AUIN-ISO-Downloader.exe $source
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (-not (Test-Path AUIN-ISO-Downloader.exe)) { throw 'Missing downloader executable' }
           [Reflection.AssemblyName]::GetAssemblyName((Resolve-Path AUIN-ISO-Downloader.exe).Path) | Out-Null
-      - name: Publish to the AUIN OS release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload auin-os-50058386299 AUIN-ISO-Downloader.exe --repo $env:GITHUB_REPOSITORY --clobber
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-setup
+          path: AUIN-ISO-Downloader.exe
+          if-no-files-found: error
+  publish:
+    needs: compile
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: v0.3.1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-setup
+          path: dist
+      - name: Retrieve and verify the built OS
+        working-directory: dist
+        run: |
+          gh release download auin-os-50058386299 --repo "$GITHUB_REPOSITORY" --pattern 'AUIN-boot-install-amd64.iso.*'
+          cat AUIN-boot-install-amd64.iso.part-00 AUIN-boot-install-amd64.iso.part-01 > AUIN-boot-install-amd64.iso
+          sha256sum --check AUIN-boot-install-amd64.iso.sha256
+          rm AUIN-boot-install-amd64.iso
+      - name: Publish the latest stable release
+        run: |
+          git archive --format=zip --output=dist/AUIN-Windows.zip HEAD
+          if ! gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
+              --title 'AUIN 0.3.1' \
+              --notes 'Run AUIN-ISO-Downloader.exe to download and verify the AUIN OS image, then launch Rufus to write it to a USB drive. The Windows app ZIP and manual ISO parts are also available.'
+          fi
+          gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+            dist/AUIN-ISO-Downloader.exe dist/AUIN-Windows.zip dist/AUIN-boot-install-amd64.iso.*
+          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=false --latest
