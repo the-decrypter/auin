@@ -1,0 +1,18 @@
+import { readFile } from 'node:fs/promises';
+import postgres from 'postgres';
+
+if (process.env.VERCEL_ENV === 'production') {
+  const connection = process.env.POSTGRES_URL_NON_POOLING || process.env.POSTGRES_URL;
+  if (!connection) throw new Error('Connect the AUIN Supabase resource before deploying device activation.');
+  const database = postgres(connection, { ssl: 'require', max: 1, connect_timeout: 15, prepare: false, onnotice: () => {} });
+  try {
+    const sql = await readFile(new URL('./device-schema.sql', import.meta.url), 'utf8');
+    await database.begin(async tx => {
+      await tx`select pg_advisory_xact_lock(1800202706)`;
+      await tx.unsafe(sql).simple();
+    });
+    console.log('AUIN device schema is ready.');
+  } finally {
+    await database.end({ timeout: 5 });
+  }
+}

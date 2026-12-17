@@ -28,8 +28,8 @@ function validate(action, data) {
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
-  const origin = process.env.SUPABASE_URL;
-  const publicKey = process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY;
+  const origin = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const publicKey = process.env.SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY;
   const secret = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!origin || !publicKey || !secret) return res.status(503).json({ error: 'Account activation is not configured on this deployment.' });
   if (req.method === 'GET') return res.status(200).json({ enabled: true });
