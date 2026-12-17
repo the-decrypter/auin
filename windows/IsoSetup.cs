@@ -56,26 +56,31 @@ internal sealed class IsoSetup : Form
     private IsoSetup()
     {
         Text = "AUIN OS Setup";
+        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Font;
         Font = new Font("Segoe UI", 10);
         BackColor = Ink;
         ForeColor = Paper;
-        ClientSize = new Size(630, 320);
+        ClientSize = new Size(630, 375);
         FormBorderStyle = FormBorderStyle.FixedSingle;
         MaximizeBox = false;
 
-        var mark = new Label { Text = "●  AUIN", ForeColor = Signal, AutoSize = true, Location = new Point(32, 27) };
-        var heading = new Label { Text = "Prepare a worker", AutoSize = true, Font = new Font("Georgia", 28), Location = new Point(27, 58) };
-        status.SetBounds(32, 129, 566, 65);
-        status.Text = "Get the latest AUIN OS image from GitHub, then write it to a USB drive.";
-        meter.SetBounds(32, 199, 566, 12);
+        var mark = new PictureBox { Image = Icon.ToBitmap(), SizeMode = PictureBoxSizeMode.CenterImage };
+        mark.SetBounds(28, 21, 39, 38);
+        var product = new Label { Text = "AUIN OS", ForeColor = Signal, AutoSize = true, Location = new Point(75, 31) };
+        var heading = new Label { Text = "Make an AUIN USB", AutoSize = true, Font = new Font("Georgia", 28), Location = new Point(27, 58) };
+        var instructions = new Label { Text = "Download the system image, then write it to a USB drive." };
+        instructions.SetBounds(32, 125, 566, 32);
+        status.SetBounds(32, 190, 566, 54);
+        status.Text = "Ready to download";
+        meter.SetBounds(32, 252, 566, 12);
         AddButton(download, "Download ISO", 32, true);
-        AddButton(flash, "Make bootable USB", 211, false);
+        AddButton(flash, "Write USB", 211, false);
         AddButton(cancel, "Cancel", 390, false);
         flash.Enabled = false;
         cancel.Enabled = false;
-        Controls.AddRange(new Control[] { mark, heading, status, meter, download, flash, cancel });
+        Controls.AddRange(new Control[] { mark, product, heading, instructions, status, meter, download, flash, cancel });
 
         download.Click += ChooseDestination;
         flash.Click += async delegate { await RunOperation(WriteUsb); };
@@ -91,7 +96,7 @@ internal sealed class IsoSetup : Form
     private void AddButton(Button button, string title, int left, bool primary)
     {
         button.Text = title;
-        button.SetBounds(left, 241, 164, 42);
+        button.SetBounds(left, 291, 164, 42);
         button.FlatStyle = FlatStyle.Flat;
         button.BackColor = primary ? Signal : Ink;
         button.ForeColor = primary ? Ink : Paper;
@@ -174,7 +179,7 @@ internal sealed class IsoSetup : Form
             imagePath = destination;
             imageHash = match.Groups[1].Value;
             meter.Value = 100;
-            status.Text = "ISO verified and saved. Plug in your USB drive, then choose Make bootable USB.";
+            status.Text = "ISO verified and saved. Plug in your USB drive, then choose Write USB.";
         }
         finally
         {
@@ -220,7 +225,7 @@ internal sealed class IsoSetup : Form
             chooser.Controls.AddRange(new Control[] { label, list, start, back });
             if (chooser.ShowDialog(this) != DialogResult.OK)
             {
-                status.Text = "ISO ready. Plug in a USB drive and choose Make bootable USB.";
+                status.Text = "ISO ready. Plug in a USB drive and choose Write USB.";
                 return;
             }
             target = (UsbWriter.Disk)list.SelectedItem;
