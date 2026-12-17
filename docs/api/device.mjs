@@ -29,8 +29,8 @@ function validate(action, data) {
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   const origin = process.env.SUPABASE_URL;
-  const publicKey = process.env.SUPABASE_ANON_KEY;
-  const secret = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const publicKey = process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY;
+  const secret = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!origin || !publicKey || !secret) return res.status(503).json({ error: 'Account activation is not configured on this deployment.' });
   if (req.method === 'GET') return res.status(200).json({ enabled: true });
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed.' });
@@ -75,7 +75,7 @@ export default async function handler(req, res) {
     }
     const response = await fetch(new URL('/rest/v1/rpc/auin_exchange', origin), {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
-      headers: { apikey: secret, Authorization: 'Bearer ' + secret, 'content-type': 'application/json' },
+      headers: { apikey: secret, ...(secret.startsWith('sb_secret_') ? {} : { Authorization: 'Bearer ' + secret }), 'content-type': 'application/json' },
       body: JSON.stringify({ action, actor, key_hash: keyHash, input })
     });
     if (!response.ok) return res.status(502).json({ error: 'Device service is unavailable.' });
