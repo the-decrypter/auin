@@ -3,26 +3,45 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="description" content="Run AI models on your own PC or a paired AUIN worker.">
-<title>AUIN · Local AI and AI Network</title>
-<style>
-:root{color-scheme:dark;background:#101419;color:#e9f3f4;font:16px/1.65 system-ui,sans-serif}*{box-sizing:border-box}
-body{max-width:950px;margin:auto;padding:30px 22px 60px}header,nav{display:flex;align-items:center;gap:18px;flex-wrap:wrap}header{justify-content:space-between;border-bottom:1px solid #2c3943;padding-bottom:18px}.brand{font-weight:850;letter-spacing:.13em}
-a{color:#8af0d2}h1{font-size:clamp(2.8rem,8vw,5.5rem);line-height:.99;letter-spacing:-.065em;margin:65px 0 20px;max-width:10ch}h2{margin:0;font-size:1.2rem}.intro{color:#b5c5cd;max-width:52ch;font-size:1.15rem}.links{display:flex;flex-wrap:wrap;gap:12px;margin:24px 0 44px}.links a{border:1px solid #576973;border-radius:9px;text-decoration:none;padding:9px 15px}.links a:first-child{color:#0b2b24;background:#8af0d2;border-color:#8af0d2;font-weight:750}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px}.grid section{background:#171e25;border:1px solid #2c3943;border-radius:13px;padding:19px}.grid p{margin-bottom:0;color:#b5c5cd}
-</style>
+<meta name="description" content="Run AI models on an older PC or on a computer you pair with.">
+<title>AUIN · Run AI on the hardware you have</title>
+<link rel="stylesheet" href="site.css">
 </head>
 <body>
-<header><div class="brand">AUIN</div><nav><a href="https://github.com/the-decrypter/auin">Source</a><a href="https://github.com/the-decrypter/auin#readme">Setup guide</a></nav></header>
+<header>
+  <a class="wordmark" href="./" aria-label="AUIN home">AUIN</a>
+  <nav aria-label="Project">
+    <a href="https://github.com/the-decrypter/auin#readme">Setup guide</a>
+    <a href="https://github.com/the-decrypter/auin">GitHub</a>
+  </nav>
+</header>
 <main>
-<h1>Local AI for your PC</h1>
-<p class="intro">Run small models on your own hardware or use the AI Network to chat with models on a computer you pair with.</p>
-<div class="links"><a href="https://github.com/the-decrypter/auin/releases">Windows releases</a><a href="https://github.com/the-decrypter/auin/actions/workflows/live-iso.yml">Linux installer builds</a></div>
-<div class="grid">
-<section><h2>Use AI models</h2><p>Start with a small Ollama model. Move heavier requests to a paired computer when you need more memory or GPU power.</p></section>
-<section><h2>Become an AI Sourcer</h2><p>Share compute with trusted people on your home network or private VPN. Each completed remote job creates a signed receipt.</p></section>
-<section><h2>Install to an SSD</h2><p>Use the graphical drive installer for a dedicated worker. Live USB mode is for quick tests and discards changes by default.</p></section>
-</div>
+  <div class="opening">
+    <h1>Run AI on the hardware you have.</h1>
+    <p>Start with a small model on an older PC, or pair it with a faster computer and run the model there.</p>
+  </div>
+
+  <section class="install" aria-labelledby="install-title">
+    <h2 id="install-title">Get AUIN</h2>
+    <div class="install-row">
+      <div><h3>Windows app</h3><p>Run AUIN alongside Node.js and Ollama on your existing PC.</p></div>
+      <a class="download" href="https://github.com/the-decrypter/auin/archive/refs/heads/main.zip">Download Windows ZIP</a>
+    </div>
+    <div class="install-row">
+      <div><h3>Drive installer</h3><p>Install to an SSD for regular use. Live USB mode is for hardware checks.</p></div>
+      <a href="https://github.com/the-decrypter/auin/actions/workflows/live-iso.yml">Find the installer build</a>
+    </div>
+  </section>
+
+  <section class="network" aria-labelledby="network-title">
+    <div><h2 id="network-title">AI Network</h2><p>Share a faster computer with people you pair with. AUIN discovers workers on your home network, and the pairing code stays in your hands.</p></div>
+    <dl class="routes">
+      <div><dt>This computer</dt><dd>Small models run locally</dd></div>
+      <div><dt>Paired computer</dt><dd>Heavier models run on the worker</dd></div>
+      <div><dt>Public membership</dt><dd><a href="https://github.com/the-decrypter/auin/tree/main/chain">Registry setup</a></dd></div>
+    </dl>
+  </section>
 </main>
+<footer><a href="https://github.com/the-decrypter/auin/releases">Release history</a><a href="https://github.com/the-decrypter/auin/issues">Report an issue</a></footer>
 </body>
 </html>

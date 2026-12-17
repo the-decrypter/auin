@@ -9,10 +9,10 @@
 </head>
 <body>
 <div id="curtain" tabindex="0" aria-label="Press any key to open AUIN"></div>
-<header><div class="brand"><span class="mark">A</span> AUIN</div><div class="header-actions"><button id="preferences" class="secondary">Settings</button><span id="connection" class="pill">Checking local engine…</span></div></header>
+<header><div class="brand">AUIN</div><div class="header-actions"><button id="preferences" class="secondary">Settings</button><span id="connection" class="connection" role="status">Checking local engine…</span></div></header>
 <main>
 <aside>
-  <section>
+  <section id="compute">
     <h2>Compute</h2>
     <label for="target">Run on</label>
     <select id="target"><option value="local">This computer</option></select>
@@ -41,7 +41,7 @@
 </aside>
 <section class="chat">
   <div class="chat-head"><h1>Chat</h1><button id="clear" class="secondary">New chat</button></div>
-  <div id="log" tabindex="0" aria-label="Conversation"><p id="empty">Choose a model and start a conversation.</p></div>
+  <div id="log" tabindex="0" aria-label="Conversation"><p id="empty"><strong>Start a conversation.</strong><span><a href="#compute">Choose a model</a> on this computer or on a paired worker.</span></p></div>
   <div class="composer">
     <form id="chat">
       <textarea id="prompt" aria-label="Message" placeholder="Write a message…" rows="2" maxlength="24000" required></textarea>
@@ -53,11 +53,15 @@
 </section>
 </main>
 <dialog id="settings" aria-labelledby="settings-title">
-  <form method="dialog" class="section-head"><h2 id="settings-title">Settings</h2><button class="secondary">Close</button></form>
-  <p><strong>Use AI models</strong></p>
+  <form method="dialog" class="section-head settings-head"><h2 id="settings-title">Settings</h2><button class="secondary">Close</button></form>
+  <div class="settings-body">
+  <section aria-labelledby="client-heading">
+  <h3 id="client-heading">Use AI models</h3>
   <p>Chat on this computer or use a model on a paired worker.</p>
-  <button id="client-mode" class="secondary">Open chat</button>
-  <p><strong>Become an AI Sourcer</strong></p>
+  <button id="client-mode">Open chat</button>
+  </section>
+  <section aria-labelledby="sourcer-heading">
+  <h3 id="sourcer-heading">Become an AI Sourcer</h3>
   <p>Join the public blockchain before adding this PC to the service. You can also share privately with people you pair with.</p>
   <div class="header-actions sharing-actions">
     <button id="share" class="secondary">Start private sharing</button>
@@ -78,8 +82,9 @@
     <p><a id="registry-link" target="_blank" rel="noopener noreferrer" hidden>View public registry</a></p>
   </details>
   <output id="share-secret" hidden></output>
-  <p>Pairing codes stay visible only in this session when you choose to reveal them. Model choices come from the selected Ollama installation.</p>
-  <button id="lock-screen" class="secondary" hidden>Hide console</button>
+  </section>
+  </div>
+  <div class="settings-footer" id="kiosk-footer" hidden><button id="lock-screen" class="secondary">Hide console</button></div>
 </dialog>
 </body>
 </html>

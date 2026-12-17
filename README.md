@@ -60,7 +60,7 @@ Compare the ISO's SHA-256 with the accompanying checksum. Flash it to an empty U
 
 The AUIN console starts fullscreen with a black screen after XFCE signs in. Press any key to open **Settings**. Choose **Open chat**, **Start private sharing**, or **Join public blockchain** under **Become an AI Sourcer**. **Hide console** returns to the black screen while any worker started from that console stays active. Settings reveals the private address and pairing code only on demand. On a fresh ISO, close the console and open **Set Up AUIN Model Engine** in the application menu to install Ollama, then reopen the console or log back in. Models are a separate download. Check the NVIDIA driver with `nvidia-smi` before benchmarking. If you already use Windows on this PC and want to keep it, you can install Node and Ollama and run AUIN directly in Windows. [Debian Live installer](https://live-team.pages.debian.net/live-manual/html/live-manual/customizing-installer.en.html)
 
-The project website source lives in docs/. It can be served by GitHub Pages or imported into Vercel as a static site. It contains download links and setup guidance.
+The [interface design notes](Design-notes.md) describe the visual references and usability decisions. The project website source lives in docs/. It can be served by GitHub Pages or imported into Vercel as a static site. It contains download links and setup guidance.
 
 ## Development
 

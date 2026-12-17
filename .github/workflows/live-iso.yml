@@ -5,6 +5,9 @@ on:
     paths:
       - '.github/workflows/live-iso.yml'
       - 'iso/**'
+      - 'public/**'
+      - '*.mjs'
+      - 'chain/config.json'
   workflow_dispatch:
     inputs:
       nvidia:

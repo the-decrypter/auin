@@ -82,9 +82,16 @@ const uiOrigin = 'http://127.0.0.1:' + port;
 const reasoningPresets = new Set(['qwen3:0.6b', 'qwen3:1.7b', 'qwen3:8b', 'qwen3:14b']);
 const shortcuts = new Set(['qwen3:0.6b', 'qwen3:1.7b', 'qwen3:4b-instruct', 'qwen3:8b', 'qwen3:14b']);
 const makeCode = () => randomBytes(32).toString('base64url');
-const files = await Promise.all(['index.html', 'style.css', 'app.js'].map(
-  file => readFile(new URL('./public/' + file, import.meta.url))
-));
+const assets = new Map(await Promise.all([
+  ['/', 'index.html', 'text/html; charset=utf-8'],
+  ['/style.css', 'style.css', 'text/css; charset=utf-8'],
+  ['/app.js', 'app.js', 'text/javascript; charset=utf-8'],
+  ['/assets/plex-sans.woff2', 'assets/plex-sans.woff2', 'font/woff2'],
+  ['/assets/plex-mono.woff2', 'assets/plex-mono.woff2', 'font/woff2'],
+  ['/assets/grain.svg', 'assets/grain.svg', 'image/svg+xml']
+].map(async ([route, file, type]) => [
+  route, { type, content: await readFile(new URL('./public/' + file, import.meta.url)) }
+])));
 
 class RequestError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -352,12 +359,11 @@ if (workerMode) {
       throw new RequestError(403, 'Open AUIN using ' + uiOrigin);
     }
     res.setHeader('content-security-policy', "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
-    const names = ['/', '/style.css', '/app.js'];
-    const index = names.indexOf(req.url);
-    if (req.method === 'GET' && index !== -1) {
-      res.writeHead(200, { 'content-type': ['text/html', 'text/css', 'text/javascript'][index] + '; charset=utf-8' });
-      const content = index === 0 && kiosk ?
-        files[index].toString().replace('<body>', '<body class="kiosk" data-kiosk="true">') : files[index];
+    const asset = assets.get(req.url);
+    if (req.method === 'GET' && asset) {
+      res.writeHead(200, { 'content-type': asset.type });
+      const content = req.url === '/' && kiosk ?
+        asset.content.toString().replace('<body>', '<body class="kiosk" data-kiosk="true">') : asset.content;
       return res.end(content);
     }
     if (req.method === 'GET' && req.url === '/api/discover') return json(res, await discover());

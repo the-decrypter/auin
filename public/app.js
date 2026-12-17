@@ -1,5 +1,6 @@
 const el = id => document.getElementById(id);
 const workers = new Map();
+const emptyState = el('empty').cloneNode(true);
 const reasoningPresets = new Set(['qwen3:0.6b', 'qwen3:1.7b', 'qwen3:8b', 'qwen3:14b']);
 let history = [];
 let running;
@@ -60,6 +61,8 @@ function controls() {
 
 async function refresh() {
   const version = ++revision;
+  el('connection').dataset.state = 'checking';
+  el('connection').textContent = 'Checking models…';
   const target = el('target').value;
   const peer = workers.get(target);
   const selected = el('model').value;
@@ -71,12 +74,14 @@ async function refresh() {
     if (version !== revision) return;
     for (const model of models) el('model').add(new Option(model.name, model.name));
     if (models.some(model => model.name === selected)) el('model').value = selected;
+    el('connection').dataset.state = 'ready';
     el('connection').textContent = (info ? info.name : 'This computer') + ' · ' + models.length + ' models';
     if (info) el('network').textContent = info.receipts.jobs + ' contributed jobs · ' + info.receipts.tokens + ' generated tokens';
     if (models.length === 0) el('status').textContent = peer ? 'Install a model on the worker.' : 'Download a local model to begin.';
     else el('status').textContent = '';
   } catch (error) {
     if (version !== revision) return;
+    el('connection').dataset.state = 'offline';
     el('connection').textContent = peer ? 'Worker unavailable' : 'Ollama unavailable';
     el('status').textContent = error.message;
   } finally {
@@ -148,10 +153,7 @@ el('pull').addEventListener('click', async () => {
 
 function clear() {
   history = [];
-  const empty = document.createElement('p');
-  empty.id = 'empty';
-  empty.textContent = 'Choose a model and start a conversation.';
-  el('log').replaceChildren(empty);
+  el('log').replaceChildren(emptyState.cloneNode(true));
   el('status').textContent = '';
 }
 el('clear').addEventListener('click', clear);
@@ -290,14 +292,15 @@ function hideSecret() {
   el('reveal').textContent = 'Reveal pairing code';
 }
 
-function openSettings() {
+function openSettings(fromButton = false) {
   if (settings.open) return;
+  settings.classList.toggle('from-settings', fromButton);
   settings.showModal();
   loadRegistry();
   sharing('status');
   sharingPoll = setInterval(() => sharing('status'), 1500);
 }
-el('preferences').addEventListener('click', openSettings);
+el('preferences').addEventListener('click', () => openSettings(true));
 settings.addEventListener('close', () => { clearInterval(sharingPoll); hideSecret(); });
 el('client-mode').addEventListener('click', () => { settings.close(); el('prompt').focus(); });
 el('share').addEventListener('click', () => sharing(sharingState === 'ready' ? 'stop' : 'start'));
@@ -306,7 +309,7 @@ el('reveal').addEventListener('click', () => {
   else hideSecret();
 });
 if (document.body.dataset.kiosk === 'true') {
-  el('lock-screen').hidden = false;
+  el('kiosk-footer').hidden = false;
   const curtain = el('curtain');
   const revealConsole = event => {
     if (!document.body.classList.contains('kiosk')) return;
