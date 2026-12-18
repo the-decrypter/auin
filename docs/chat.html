@@ -1,86 +1,35 @@
 <!doctype html>
 <html lang="en">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Public AI chat · AUIN</title>
-<link rel="stylesheet" href="/site.css">
-<header><a class="wordmark" href="/">AUIN</a><nav aria-label="AUIN"><a href="/activate">Device settings</a></nav></header>
-<main class="online">
-<h1>Public AI chat</h1>
-<p>Send a prompt to a model hosted by an AUIN device owner. The host can see prompts sent to its device.</p>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI chat · AUIN</title><link rel="stylesheet" href="/site.css"></head>
+<body>
+<header><a class="wordmark" href="/">AUIN</a><nav aria-label="AUIN"><a href="/activate">Account and devices</a></nav></header>
+<main class="chat-shell">
+<aside class="chat-sidebar" aria-label="Chat controls">
+<button type="button" id="reset">New conversation</button>
+<label>Ready to chat<select id="model" disabled></select></label>
+<details class="chat-library"><summary>Model library</summary>
+<label>Find a model<input id="search" type="search" placeholder="Company or model name"></label>
+<label>Catalog<select id="catalog" size="8"></select></label>
+<output id="model-status"></output>
+<button type="button" id="download" disabled>Request download</button>
+<button type="button" id="refresh">Refresh availability</button>
+</details>
+<details id="preferences"><summary>Chat settings</summary>
+<label>Reply language<select id="language"><option value="en">English</option><option value="auto">Match my prompt</option><option value="de">German</option><option value="es">Spanish</option><option value="fr">French</option><option value="pt">Portuguese</option><option value="it">Italian</option><option value="zh">Chinese</option><option value="ja">Japanese</option><option value="ko">Korean</option></select></label>
+<label>Remember on this browser<select id="remember"><option value="no">No</option><option value="yes">Yes</option></select></label>
+</details>
+</aside>
+<section class="chat-main" aria-labelledby="chat-heading">
+<h1 id="chat-heading">AI chat</h1>
+<p>Prompt a model shared by an AUIN device owner. The host can see prompts sent to its device.</p>
+<section id="transcript" aria-label="Conversation" aria-live="polite"></section>
 <output id="status" role="status">Checking for available models…</output>
-<button type="button" id="refresh">Refresh models</button>
-<form id="chat" hidden>
-<label>Model<select id="model" required></select></label>
-<label>Prompt<textarea id="prompt" maxlength="3000" required></textarea></label>
-<button id="send">Send prompt</button>
+<form id="chat">
+<label>Message<textarea id="prompt" rows="3" maxlength="3000" placeholder="Ask the model a question…" required></textarea></label>
+<div><button id="send" disabled>Send message</button></div>
 </form>
-<section id="transcript" aria-label="Replies" aria-live="polite"></section>
+</section>
 </main>
-<script type="module">
-const el = id => document.getElementById(id);
-const status = message => { el('status').textContent = message; };
-const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-async function exchange(action, data = {}, token) {
-  const response = await fetch('/api/device', {
-    method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
-    body: JSON.stringify({ action, ...data })
-  });
-  const reply = await response.json();
-  if (!response.ok) throw new Error(reply.error || 'The chat service could not respond.');
-  return reply;
-}
-async function refresh() {
-  el('refresh').disabled = true;
-  try {
-    const models = await exchange('guest_models');
-    const selected = el('model').value;
-    el('model').replaceChildren(...models.sort().map(model => new Option(model, model)));
-    if (models.includes(selected)) el('model').value = selected;
-    el('chat').hidden = models.length === 0;
-    status(models.length ? 'Choose a model and send a prompt.' : 'No public models are online right now.');
-  } catch (error) { status(error.message); }
-  finally { el('refresh').disabled = false; }
-}
-function append(label, value) {
-  const row = document.createElement('article');
-  const title = document.createElement('h2');
-  const content = document.createElement('p');
-  title.textContent = label;
-  content.textContent = value;
-  content.style.whiteSpace = 'pre-wrap';
-  row.append(title, content);
-  el('transcript').append(row);
-}
-el('refresh').addEventListener('click', refresh);
-el('chat').addEventListener('submit', async event => {
-  event.preventDefault();
-  const prompt = el('prompt').value.trim();
-  if (!prompt || el('send').disabled) return;
-  el('send').disabled = true;
-  status('Finding a public device…');
-  try {
-    const model = el('model').value;
-    const queued = await exchange('guest_enqueue', { model, prompt });
-    if (!queued.job) throw new Error('No device is available for that model. Try again shortly.');
-    append('You', prompt);
-    el('prompt').value = '';
-    status('Waiting for ' + model + '…');
-    for (let attempt = 0; attempt < 75; attempt++) {
-      await wait(4000);
-      const result = await exchange('guest_result', { job: queued.job }, queued.guestToken);
-      if (result.unknown) throw new Error('That request expired or the owner paused public chat.');
-      if (result.answer) {
-        if (result.answer.error) throw new Error(result.answer.error);
-        append(model, result.answer.text);
-        status('Reply received.');
-        return;
-      }
-    }
-    throw new Error('The device did not reply in time.');
-  } catch (error) { status(error.message); }
-  finally { el('send').disabled = false; }
-});
-refresh();
-</script>
-</html>
+<script type="module" src="/chat.js"></script>
+</body></html>

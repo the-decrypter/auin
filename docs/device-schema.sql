@@ -20,6 +20,7 @@ create table if not exists auin_private.jobs (
 );
 alter table auin_private.devices add column if not exists public_chat boolean not null default false;
 alter table auin_private.devices add column if not exists can_pull boolean not null default false;
+alter table auin_private.devices add column if not exists public_pulls boolean not null default false;
 alter table auin_private.jobs add column if not exists guest_hash text;
 create index if not exists auin_job_expiry on auin_private.jobs(expires);
 create index if not exists auin_device_owner on auin_private.devices(owner_id);
@@ -62,7 +63,14 @@ begin
   elsif action = 'list' and actor is not null then
     return coalesce((select jsonb_agg(jsonb_build_object('id', id, 'name', name, 'models', models,
       'ready', enabled and last_seen > now() - interval '50 seconds' and models <> '[]'::jsonb,
-      'enabled', enabled, 'publicChat', public_chat, 'canPull', enabled and can_pull and last_seen > now() - interval '50 seconds') order by name) from devices where owner_id=actor), '[]'::jsonb);
+      'enabled', enabled, 'publicChat', public_chat, 'publicPulls', public_pulls, 'canPull', enabled and can_pull and last_seen > now() - interval '50 seconds') order by name) from devices where owner_id=actor), '[]'::jsonb);
+  elsif action = 'guest_catalog' then
+    return jsonb_build_object(
+      'models', coalesce((select jsonb_agg(distinct model.value)
+        from devices cross join lateral jsonb_array_elements_text(models) as model(value)
+        where owner_id is not null and enabled and public_chat and last_seen > now() - interval '50 seconds'), '[]'::jsonb),
+      'downloads', exists(select 1 from devices where owner_id is not null and enabled and public_chat
+        and public_pulls and can_pull and last_seen > now() - interval '50 seconds'));
   elsif action = 'guest_models' then
     return coalesce((select jsonb_agg(distinct model.value)
       from devices cross join lateral jsonb_array_elements_text(models) as model(value)
@@ -73,6 +81,22 @@ begin
       and devices.enabled and devices.public_chat;
     if not found then return '{"unknown":true}'::jsonb; end if;
     return jsonb_build_object('answer',j.answer);
+  elsif action = 'guest_pull' then
+    delete from enrollment_limits where expires < now();
+    insert into enrollment_limits as limits(bucket,attempts,expires)
+      values ('pull:' || (input->>'bucket'), 1, now() + interval '10 minutes')
+      on conflict (bucket) do update set attempts=least(limits.attempts+1,2)
+      returning limits.attempts into attempts;
+    if attempts > 1 then return '{"limited":true}'::jsonb; end if;
+    select * into d from devices where owner_id is not null and enabled and public_chat and public_pulls
+      and can_pull and last_seen > now() - interval '50 seconds' and not (models ? (input->>'model'))
+      and not exists(select 1 from jobs where device_id=devices.id and answer is null and expires > now())
+      order by last_seen desc limit 1 for update skip locked;
+    if not found then return '{"busy":true}'::jsonb; end if;
+    insert into jobs(device_id,request,guest_hash,expires)
+      values(d.id,jsonb_build_object('kind','model_pull','model',input->>'model'),key_hash,now() + interval '35 minutes')
+      returning id into found_id;
+    return jsonb_build_object('job',found_id);
   elsif action = 'guest_enqueue' then
     delete from enrollment_limits where expires < now();
     insert into enrollment_limits as limits(bucket,attempts,expires)
@@ -104,12 +128,19 @@ begin
       and expires > now() order by expires limit 1 for update skip locked)
       returning * into j;
     return jsonb_build_object('job', j.id, 'request', j.request);
-  elsif action in ('enqueue', 'result', 'toggle', 'remove', 'sharing', 'model_pull') and actor is not null then
+  elsif action in ('enqueue', 'result', 'toggle', 'remove', 'sharing', 'model_pull', 'public_pulls') and actor is not null then
     select * into d from devices where id=(input->>'device')::uuid and owner_id=actor for update;
     if not found then return '{"unknown":true}'::jsonb; end if;
     if action = 'remove' then
       delete from devices where id=d.id and owner_id=actor;
       return '{"removed":true}'::jsonb;
+    end if;
+    if action = 'public_pulls' then
+      update devices set public_pulls=(input->>'enabled')::boolean where id=d.id;
+      if not (input->>'enabled')::boolean then
+        delete from jobs where device_id=d.id and guest_hash is not null and not claimed and request->>'kind'='model_pull';
+      end if;
+      return '{}'::jsonb;
     end if;
     if action = 'sharing' then
       update devices set public_chat=(input->>'enabled')::boolean where id=d.id;

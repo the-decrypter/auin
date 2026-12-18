@@ -5,8 +5,10 @@ const token = /^[A-Za-z0-9_-]{43}$/;
 const code = /^[A-Za-z0-9_-]{22}$/;
 const model = /^[A-Za-z0-9_./:-]{1,150}$/;
 const deviceActions = new Set(['begin', 'poll', 'complete']);
-const ownerActions = new Set(['activate', 'list', 'enqueue', 'result', 'toggle', 'remove', 'sharing', 'model_pull']);
-const guestActions = new Set(['guest_models', 'guest_enqueue', 'guest_result']);
+const ownerActions = new Set(['activate', 'list', 'enqueue', 'result', 'toggle', 'remove', 'sharing', 'model_pull', 'public_pulls']);
+const guestActions = new Set(['guest_models', 'guest_enqueue', 'guest_result', 'guest_catalog', 'guest_pull']);
+const catalog = new Set(["qwen3:0.6b","qwen3:1.7b","qwen3:4b","qwen3:8b","qwen3:14b","qwen3.5:4b","qwen3.5:9b","qwen2.5-coder:1.5b","qwen2.5-coder:7b","gemma3:270m","gemma3:1b","gemma3:4b","gemma3:12b","gemma3:27b","llama3.2:1b","llama3.2:3b","llama3.1:8b","mistral:7b","mistral-nemo:12b","ministral-3:3b","ministral-3:8b","deepseek-r1:1.5b","deepseek-r1:7b","deepseek-r1:8b","deepseek-r1:14b","phi4-mini:3.8b","phi4:14b","granite3.3:2b","granite3.3:8b","smollm2:135m","smollm2:360m","smollm2:1.7b"]);
+const languages = new Map(Object.entries({ en: 'English', de: 'German', es: 'Spanish', fr: 'French', pt: 'Portuguese', it: 'Italian', zh: 'Chinese', ja: 'Japanese', ko: 'Korean' }));
 const digest = value => createHash('sha256').update(value).digest('hex');
 
 function validate(action, data) {
@@ -15,17 +17,22 @@ function validate(action, data) {
   if (action === 'poll') return (data.modelPull === undefined || typeof data.modelPull === 'boolean') && Array.isArray(data.models) && data.models.length <= 50 && data.models.every(name => typeof name === 'string' && model.test(name) && !name.endsWith('-cloud'));
   if (action === 'complete') return uuid.test(data.job) && data.answer && typeof data.answer.text === 'string' && data.answer.text.length <= 24000 &&
     (data.answer.error === undefined || typeof data.answer.error === 'string' && data.answer.error.length <= 200);
-  if (action === 'list' || action === 'guest_models') return true;
+  if (action === 'list' || (action === 'guest_models' || action === 'guest_catalog')) return true;
+  if (action === 'guest_pull') return catalog.has(data.model);
   if (action === 'guest_result') return uuid.test(data.job);
   if (action === 'guest_enqueue') {
     return typeof data.model === 'string' && model.test(data.model) &&
-      typeof data.prompt === 'string' && data.prompt.trim().length > 0 && data.prompt.length <= 3000;
+      typeof data.prompt === 'string' && data.prompt.trim().length > 0 && data.prompt.length <= 3000 &&
+      (data.language === undefined || data.language === 'auto' || languages.has(data.language)) &&
+      (data.history === undefined || (Array.isArray(data.history) && data.history.length <= 6 &&
+        data.history.every(entry => entry && ['user', 'assistant'].includes(entry.role) &&
+          typeof entry.content === 'string' && entry.content.length <= 3000)));
   }
   if (!uuid.test(data.device)) return false;
   if (action === 'remove') return true;
   if (action === 'model_pull') return typeof data.model === 'string' && /^[a-z0-9][a-z0-9._-]{0,59}(:[a-z0-9][a-z0-9._-]{0,59})?$/.test(data.model) && !data.model.endsWith('-cloud');
   if (action === 'result') return uuid.test(data.job);
-  if (action === 'toggle' || action === 'sharing') return typeof data.enabled === 'boolean';
+  if (action === 'toggle' || action === 'sharing' || action === 'public_pulls') return typeof data.enabled === 'boolean';
   const request = data.request;
   return request && typeof request.model === 'string' && model.test(request.model) &&
     Array.isArray(request.messages) && request.messages.length > 0 && request.messages.length <= 12 &&
@@ -74,12 +81,22 @@ export default async function handler(req, res) {
         input = { name: data.name, activationHash: digest(data.code), bucket };
       }
     } else if (guestActions.has(action)) {
-      if (action === 'guest_enqueue') {
+      if (action === 'guest_enqueue' || action === 'guest_pull') {
         const ip = String(req.headers['x-vercel-forwarded-for'] ?? 'unknown').split(',')[0].trim();
         const bucket = createHmac('sha256', secret).update(ip).digest('hex');
         guestToken = randomBytes(32).toString('base64url');
         keyHash = digest(guestToken);
-        input = { bucket, request: { model: data.model, messages: [{ role: 'user', content: data.prompt.trim() }] } };
+        if (action === 'guest_pull') input = { bucket, model: data.model };
+        else {
+          const instruction = data.language === 'auto'
+            ? 'Respond in the language of the latest user message, unless they explicitly request another language. If unclear, use English.'
+            : 'Respond in ' + (languages.get(data.language) || 'English') + '.';
+          input = { bucket, request: { model: data.model, messages: [
+            { role: 'system', content: instruction },
+            ...(data.history ?? []).map(({ role, content }) => ({ role, content })),
+            { role: 'user', content: data.prompt.trim() }
+          ] } };
+        }
       } else if (action === 'guest_result') {
         if (!token.test(credential ?? '')) return res.status(401).json({ error: 'Missing guest job key.' });
         keyHash = digest(credential);

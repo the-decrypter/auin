@@ -134,7 +134,19 @@ async function showDevices() {
         } catch (error) { status(error.message); }
         finally { busy = false; el('cloud-send').disabled = false; download.disabled = false; }
       });
-      row.append(' ', toggle, ' ', sharing, ' ', download, ' ', remove);
+      const guestDownloads = document.createElement('button');
+      guestDownloads.textContent = device.publicPulls ? 'Stop guest downloads' : 'Allow guest downloads';
+      guestDownloads.addEventListener('click', async () => {
+        if (!device.publicPulls && !confirm('Let visitors request catalog model downloads on this device? Downloads use your storage and internet connection.')) return;
+        guestDownloads.disabled = true;
+        try {
+          const reply = await exchange('public_pulls', { device: device.id, enabled: !device.publicPulls });
+          if (reply.unknown) throw new Error('That device is no longer registered to your account.');
+          await showDevices();
+          status(device.publicPulls ? 'New guest downloads are disabled.' : 'Guest downloads enabled for public chat.');
+        } catch (error) { status(error.message); guestDownloads.disabled = false; }
+      });
+      row.append(' ', toggle, ' ', sharing, ' ', guestDownloads, ' ', download, ' ', remove);
     }
     return row;
   });
