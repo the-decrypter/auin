@@ -75,9 +75,13 @@ begin
       and expires > now() order by expires limit 1 for update skip locked)
       returning * into j;
     return jsonb_build_object('job', j.id, 'request', j.request);
-  elsif action in ('enqueue', 'result', 'toggle') and actor is not null then
+  elsif action in ('enqueue', 'result', 'toggle', 'remove') and actor is not null then
     select * into d from devices where id=(input->>'device')::uuid and owner_id=actor for update;
     if not found then return '{"unknown":true}'::jsonb; end if;
+    if action = 'remove' then
+      delete from devices where id=d.id and owner_id=actor;
+      return '{"removed":true}'::jsonb;
+    end if;
     if action = 'toggle' then
       update devices set enabled=(input->>'enabled')::boolean, last_seen=null where id=d.id;
       if not (input->>'enabled')::boolean then delete from jobs where device_id=d.id; end if;
