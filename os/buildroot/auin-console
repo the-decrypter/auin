@@ -85,7 +85,9 @@ activation() {
             printf '\nWaiting for the network and activation service.\n'
         fi
         printf '\nEnter to refresh, wifi for network setup, or back to leave: '
-        IFS= read -r reply
+        if ! IFS= read -r -t 10 reply; then
+            continue
+        fi
         case "$reply" in
             wifi) wifi_setup ;;
             back) return 0 ;;
