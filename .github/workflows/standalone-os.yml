@@ -77,24 +77,8 @@ jobs:
           sed -i 's/^BR2_TARGET_ROOTFS_EXT2_SIZE=.*/BR2_TARGET_ROOTFS_EXT2_SIZE="1152M"/' .config
           make olddefconfig
           make -j"$(nproc)"
-      - name: Boot the raw image in a UEFI VM
-        run: |
-          image=buildroot-2025.02.21/output/images/disk.img
-          cp /usr/share/OVMF/OVMF_VARS_4M.fd ./OVMF_VARS.fd
-          qemu-system-x86_64 -display none -monitor none -serial file:boot.log -m 512 \
-            -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
-            -drive if=pflash,format=raw,file=OVMF_VARS.fd \
-            -drive file="$image",if=virtio,format=raw,snapshot=on \
-            -netdev user,id=lan -device virtio-net-pci,netdev=lan &
-          vm=$!
-          trap 'kill "$vm" 2>/dev/null || true' EXIT
-          for attempt in $(seq 1 90); do
-            if grep -q 'AUIN_CONSOLE_READY' boot.log; then exit 0; fi
-            if ! kill -0 "$vm" 2>/dev/null; then break; fi
-            sleep 2
-          done
-          cat boot.log
-          exit 1
+      - name: Install and boot AUIN in a UEFI VM
+        run: python3 os/buildroot/smoke-install.py buildroot-2025.02.21/output/images/disk.img
       - name: Package the boot-tested preview
         run: |
           mkdir preview

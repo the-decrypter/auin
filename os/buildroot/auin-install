@@ -29,10 +29,12 @@ for entry in /sys/block/*; do
     fi
 done
 printf '\nDrive name, or Enter to go back: '
+printf '%s\n' AUIN_INSTALL_SELECT > /dev/ttyS0 2>/dev/null || true
 IFS= read -r disk
 [ -n "$disk" ] || exit 0
 if ! eligible "$disk"; then printf 'That drive is unavailable.\n'; exit 1; fi
 printf 'Type erase %s to confirm: ' "$disk"
+printf '%s\n' AUIN_INSTALL_CONFIRM > /dev/ttyS0 2>/dev/null || true
 IFS= read -r answer
 [ "$answer" = "erase $disk" ] || exit 0
 eligible "$disk" || exit 1
@@ -47,6 +49,7 @@ actual=$(head -c "$payload_size" "$destination" | sha256sum)
 sync
 printf '\nAUIN installed. Remove the setup media before starting the PC again.\n'
 printf 'Press Enter to shut down. '
+printf '%s\n' AUIN_INSTALL_VERIFIED > /dev/ttyS0 2>/dev/null || true
 IFS= read -r answer
 poweroff
 

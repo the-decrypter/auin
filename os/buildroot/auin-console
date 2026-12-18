@@ -85,8 +85,10 @@ if [ ! -e /etc/auin-configured ]; then
     clear_screen
     printf '\033[33mAUIN\033[0m  /  First start\n\n'
     printf 'Ethernet connects automatically. Name this device to finish local setup.\n'
+    printf '%s\n' AUIN_FIRST_START > /dev/ttyS0 2>/dev/null || true
     change_name
     touch /etc/auin-configured
+    printf '%s\n' AUIN_FIRST_START_COMPLETE > /dev/ttyS0 2>/dev/null || true
     activation
 fi
 
