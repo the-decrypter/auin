@@ -104,7 +104,37 @@ async function showDevices() {
           status(device.publicChat ? 'Public chat stopped.' : 'Public chat enabled. The device appears when a local model is online.');
         } catch (error) { status(error.message); sharing.disabled = false; }
       });
-      row.append(' ', toggle, ' ', sharing, ' ', remove);
+      const download = document.createElement('button');
+      download.textContent = 'Download model';
+      download.disabled = !device.canPull || busy;
+      download.addEventListener('click', async () => {
+        if (busy) return;
+        const name = prompt('Ollama model name', 'qwen3:0.6b')?.trim();
+        if (!name) return;
+        const session = token;
+        busy = true;
+        download.disabled = true;
+        el('cloud-send').disabled = true;
+        try {
+          const reply = await exchange('model_pull', { device: device.id, model: name });
+          if (!reply.job) throw new Error(reply.busy ? 'The device is busy.' : 'The device is offline or Ollama is not running.');
+          status('Downloading ' + name + ' on ' + device.name + '…');
+          for (let attempt = 0; attempt < 210 && session === token; attempt++) {
+            await sleep(10000);
+            if (session !== token) return;
+            const result = await exchange('result', { device: device.id, job: reply.job });
+            if (result.unknown) throw new Error('The download request expired.');
+            if (result.answer) {
+              if (result.answer.error) throw new Error(result.answer.error);
+              status(result.answer.text);
+              return;
+            }
+          }
+          if (session === token) throw new Error('The device did not finish the model download in time.');
+        } catch (error) { status(error.message); }
+        finally { busy = false; el('cloud-send').disabled = false; download.disabled = false; }
+      });
+      row.append(' ', toggle, ' ', sharing, ' ', download, ' ', remove);
     }
     return row;
   });

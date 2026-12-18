@@ -19,6 +19,7 @@ create table if not exists auin_private.jobs (
   expires timestamptz not null default now() + interval '5 minutes'
 );
 alter table auin_private.devices add column if not exists public_chat boolean not null default false;
+alter table auin_private.devices add column if not exists can_pull boolean not null default false;
 alter table auin_private.jobs add column if not exists guest_hash text;
 create index if not exists auin_job_expiry on auin_private.jobs(expires);
 create index if not exists auin_device_owner on auin_private.devices(owner_id);
@@ -61,7 +62,7 @@ begin
   elsif action = 'list' and actor is not null then
     return coalesce((select jsonb_agg(jsonb_build_object('id', id, 'name', name, 'models', models,
       'ready', enabled and last_seen > now() - interval '50 seconds' and models <> '[]'::jsonb,
-      'enabled', enabled, 'publicChat', public_chat) order by name) from devices where owner_id=actor), '[]'::jsonb);
+      'enabled', enabled, 'publicChat', public_chat, 'canPull', enabled and can_pull and last_seen > now() - interval '50 seconds') order by name) from devices where owner_id=actor), '[]'::jsonb);
   elsif action = 'guest_models' then
     return coalesce((select jsonb_agg(distinct model.value)
       from devices cross join lateral jsonb_array_elements_text(models) as model(value)
@@ -98,12 +99,12 @@ begin
         where id=(input->>'job')::uuid and device_id=d.id and claimed and answer is null and expires > now();
       return '{}'::jsonb;
     end if;
-    update devices set last_seen=now(), models=input->'models' where id=d.id;
+    update devices set last_seen=now(), models=input->'models', can_pull=coalesce((input->>'modelPull')::boolean,false) where id=d.id;
     update jobs set claimed=true where id=(select id from jobs where device_id=d.id and not claimed
       and expires > now() order by expires limit 1 for update skip locked)
       returning * into j;
     return jsonb_build_object('job', j.id, 'request', j.request);
-  elsif action in ('enqueue', 'result', 'toggle', 'remove', 'sharing') and actor is not null then
+  elsif action in ('enqueue', 'result', 'toggle', 'remove', 'sharing', 'model_pull') and actor is not null then
     select * into d from devices where id=(input->>'device')::uuid and owner_id=actor for update;
     if not found then return '{"unknown":true}'::jsonb; end if;
     if action = 'remove' then
@@ -126,6 +127,16 @@ begin
       return jsonb_build_object('answer',j.answer);
     end if;
     delete from jobs where expires <= now();
+    if action = 'model_pull' then
+      if not d.enabled or not d.can_pull or d.last_seen is null or d.last_seen <= now() - interval '50 seconds' then
+        return '{"offline":true}'::jsonb;
+      end if;
+      if exists(select 1 from jobs where device_id=d.id and answer is null) then return '{"busy":true}'::jsonb; end if;
+      insert into jobs(device_id,request,expires)
+        values(d.id,jsonb_build_object('kind','model_pull','model',input->>'model'),now() + interval '35 minutes')
+        returning id into found_id;
+      return jsonb_build_object('job',found_id);
+    end if;
     if not d.enabled or d.last_seen is null or d.last_seen <= now() - interval '50 seconds'
       or not (d.models ? (input->'request'->>'model')) then
       return '{"offline":true}'::jsonb;

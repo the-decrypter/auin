@@ -47,10 +47,25 @@ async function exchange(action, data = {}) {
 async function getModels() {
   try {
     const reply = await fetch(ollama + '/api/tags', { signal: AbortSignal.timeout(3000), redirect: 'error' });
-    if (!reply.ok) return [];
+    if (!reply.ok) return null;
     return (await reply.json()).models.map(model => model.name)
       .filter(name => /^[A-Za-z0-9_./:-]{1,150}$/.test(name) && !name.endsWith('-cloud')).slice(0, 50);
-  } catch { return []; }
+  } catch { return null; }
+}
+
+async function pullModel(name) {
+  if (typeof name !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,59}(:[a-z0-9][a-z0-9._-]{0,59})?$/.test(name) || name.endsWith('-cloud')) {
+    return { text: '', error: 'That model name is unavailable for remote downloads.' };
+  }
+  try {
+    const reply = await fetch(ollama + '/api/pull', {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(30 * 60_000),
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ model: name, stream: false })
+    });
+    if (!reply.ok || (await reply.json()).status !== 'success') return { text: '', error: 'Ollama could not download that model.' };
+    return { text: 'Installed ' + name + '.' };
+  } catch { return { text: '', error: 'Ollama did not complete the model download.' }; }
 }
 
 async function run(request, models) {
@@ -76,8 +91,9 @@ let codeExpires = 0;
 let activationCode;
 while (true) {
   try {
-    const models = await getModels();
-    const reply = await exchange('poll', { models });
+    const available = await getModels();
+    const models = available ?? [];
+    const reply = await exchange('poll', { models, modelPull: available !== null });
     if (reply.pending || reply.unknown) {
       if (reply.unknown || Date.now() >= codeExpires) {
         activationCode = random(16);
@@ -92,7 +108,7 @@ while (true) {
       codeExpires = 0;
       await show({ message: models.length ? 'Ready in AUIN Online.' : 'Activated. Download a model to become ready.' });
       if (reply.job) {
-        const answer = await run(reply.request, models);
+        const answer = reply.request?.kind === 'model_pull' ? await pullModel(reply.request.model) : await run(reply.request, models);
         await exchange('complete', { job: reply.job, answer });
       }
     }

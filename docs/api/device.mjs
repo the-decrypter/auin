@@ -5,14 +5,14 @@ const token = /^[A-Za-z0-9_-]{43}$/;
 const code = /^[A-Za-z0-9_-]{22}$/;
 const model = /^[A-Za-z0-9_./:-]{1,150}$/;
 const deviceActions = new Set(['begin', 'poll', 'complete']);
-const ownerActions = new Set(['activate', 'list', 'enqueue', 'result', 'toggle', 'remove', 'sharing']);
+const ownerActions = new Set(['activate', 'list', 'enqueue', 'result', 'toggle', 'remove', 'sharing', 'model_pull']);
 const guestActions = new Set(['guest_models', 'guest_enqueue', 'guest_result']);
 const digest = value => createHash('sha256').update(value).digest('hex');
 
 function validate(action, data) {
   if (action === 'begin') return typeof data.name === 'string' && data.name.length > 0 && data.name.length <= 80 && code.test(data.code);
   if (action === 'activate') return code.test(data.code);
-  if (action === 'poll') return Array.isArray(data.models) && data.models.length <= 50 && data.models.every(name => typeof name === 'string' && model.test(name) && !name.endsWith('-cloud'));
+  if (action === 'poll') return (data.modelPull === undefined || typeof data.modelPull === 'boolean') && Array.isArray(data.models) && data.models.length <= 50 && data.models.every(name => typeof name === 'string' && model.test(name) && !name.endsWith('-cloud'));
   if (action === 'complete') return uuid.test(data.job) && data.answer && typeof data.answer.text === 'string' && data.answer.text.length <= 24000 &&
     (data.answer.error === undefined || typeof data.answer.error === 'string' && data.answer.error.length <= 200);
   if (action === 'list' || action === 'guest_models') return true;
@@ -23,6 +23,7 @@ function validate(action, data) {
   }
   if (!uuid.test(data.device)) return false;
   if (action === 'remove') return true;
+  if (action === 'model_pull') return typeof data.model === 'string' && /^[a-z0-9][a-z0-9._-]{0,59}(:[a-z0-9][a-z0-9._-]{0,59})?$/.test(data.model) && !data.model.endsWith('-cloud');
   if (action === 'result') return uuid.test(data.job);
   if (action === 'toggle' || action === 'sharing') return typeof data.enabled === 'boolean';
   const request = data.request;
