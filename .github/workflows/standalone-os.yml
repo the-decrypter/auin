@@ -64,6 +64,8 @@ jobs:
           EOF
           make -j"$(nproc)"
           install -Dm644 output/images/disk.img output/target/usr/share/auin/system.img
+          sha256sum output/images/disk.img > output/target/usr/share/auin/system.img.sha256
+          stat -c %s output/images/disk.img > output/target/usr/share/auin/system.img.size
           sed -i 's/^BR2_TARGET_ROOTFS_EXT2_SIZE=.*/BR2_TARGET_ROOTFS_EXT2_SIZE="640M"/' .config
           make olddefconfig
           make -j"$(nproc)"

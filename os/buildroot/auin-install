@@ -1,13 +1,15 @@
 #!/bin/sh
 set -eu
 payload=/usr/share/auin/system.img
+payload_size=$(cat /usr/share/auin/system.img.size)
 
 eligible() {
+    local disk base entry id
     disk=$1
     case "$disk" in vda|vdb|vdc|sd[a-z]|nvme[0-9]n[0-9]|mmcblk[0-9]) ;; *) return 1 ;; esac
     base=/sys/block/$disk
     [ -b "/dev/$disk" ] && [ "$(cat "$base/ro")" = 0 ] || return 1
-    [ "$(( $(cat "$base/size") * 512 ))" -ge "$(wc -c < "$payload")" ] || return 1
+    [ "$(( $(cat "$base/size") * 512 ))" -ge "$payload_size" ] || return 1
     for entry in "$base" "$base"/*; do
         [ -f "$entry/dev" ] || continue
         id=$(cat "$entry/dev")
@@ -38,9 +40,9 @@ destination=/dev/$disk
 printf 'Writing AUIN to %s…\n' "$destination"
 dd if="$payload" of="$destination" bs=4M conv=fsync
 printf 'Verifying the installed image…\n'
-expected=$(sha256sum "$payload")
+expected=$(cat /usr/share/auin/system.img.sha256)
 expected=${expected%% *}
-actual=$(head -c "$(wc -c < "$payload")" "$destination" | sha256sum)
+actual=$(head -c "$payload_size" "$destination" | sha256sum)
 [ "${actual%% *}" = "$expected" ] || { printf 'Verification failed. Keep the installer attached.\n'; exit 1; }
 sync
 printf '\nAUIN installed. Remove the setup media before starting the PC again.\n'
