@@ -64,7 +64,28 @@ async function showDevices() {
       catch (error) { status(error.message); }
     });
     row.append(title, choose);
-    if (!chatView) row.append(' ', toggle);
+    const remove = document.createElement('button');
+    remove.textContent = 'Remove device';
+    remove.disabled = busy;
+    remove.addEventListener('click', async () => {
+      if (!confirm('Remove ' + device.name + ' from your account? You will need a new activation code to add it again.')) return;
+      remove.disabled = true;
+      try {
+        const reply = await exchange('remove', { device: device.id });
+        if (!reply.removed) throw new Error('This device is no longer registered to your account.');
+        if (current === device.id) {
+          current = undefined;
+          resetChat();
+          el('device-chat').hidden = true;
+        }
+        await showDevices();
+        status('Device removed. Get a new activation code on your AUIN PC to pair it again.');
+      } catch (error) {
+        status(error.message);
+        remove.disabled = false;
+      }
+    });
+    if (!chatView) row.append(' ', toggle, ' ', remove);
     return row;
   });
   el('devices').replaceChildren(...options);
