@@ -5,7 +5,7 @@ const token = /^[A-Za-z0-9_-]{43}$/;
 const code = /^[A-Za-z0-9_-]{22}$/;
 const model = /^[A-Za-z0-9_./:-]{1,150}$/;
 const deviceActions = new Set(['begin', 'poll', 'complete']);
-const ownerActions = new Set(['activate', 'list', 'enqueue', 'result', 'toggle']);
+const ownerActions = new Set(['activate', 'list', 'enqueue', 'result', 'toggle', 'remove']);
 const digest = value => createHash('sha256').update(value).digest('hex');
 
 function validate(action, data) {
@@ -16,6 +16,7 @@ function validate(action, data) {
     (data.answer.error === undefined || typeof data.answer.error === 'string' && data.answer.error.length <= 200);
   if (action === 'list') return true;
   if (!uuid.test(data.device)) return false;
+  if (action === 'remove') return true;
   if (action === 'result') return uuid.test(data.job);
   if (action === 'toggle') return typeof data.enabled === 'boolean';
   const request = data.request;
