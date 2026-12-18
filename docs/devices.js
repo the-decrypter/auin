@@ -1,4 +1,11 @@
 const el = id => document.getElementById(id);
+const chatView = new URLSearchParams(location.search).get('view') === 'chat';
+if (chatView) {
+  document.title = 'AI chat · AUIN';
+  el('page-title').textContent = 'AI chat';
+  el('devices-title').textContent = 'Choose a device';
+  el('activate').hidden = true;
+}
 const status = message => { el('device-status').textContent = message; };
 let token = sessionStorage.getItem('auin-session');
 let current;
@@ -56,7 +63,8 @@ async function showDevices() {
       try { await exchange('toggle', { device: device.id, enabled: !device.enabled }); await showDevices(); }
       catch (error) { status(error.message); }
     });
-    row.append(title, choose, ' ', toggle);
+    row.append(title, choose);
+    if (!chatView) row.append(' ', toggle);
     return row;
   });
   el('devices').replaceChildren(...options);
@@ -66,7 +74,7 @@ async function showDevices() {
     const ready = devices.find(device => device.ready);
     if (ready) selectDevice(ready);
   }
-  if (!busy) status(activateNotice || (devices.some(device => device.ready) ? 'A device is ready.' : 'No ready devices. Activate a worker and load a model.'));
+  if (!busy) status(activateNotice || (devices.some(device => device.ready) ? 'A device is ready.' : (chatView ? 'No device is ready. Open Device settings to activate a PC, then load a model.' : 'No device is ready. Enter the activation code shown on your AUIN PC.')));
 }
 function selectDevice(device) {
   if (current !== device.id) resetChat();
@@ -78,7 +86,7 @@ function showAccount() {
   el('account').hidden = !!token;
   el('manage').hidden = !token;
   if (token) showDevices().catch(error => status(error.message));
-  else status('Sign in or create an account to activate your device.');
+  else status(chatView ? 'Sign in to chat with an activated device.' : 'Sign in or create an account to activate your device.');
 }
 
 el('account').addEventListener('submit', async event => {
