@@ -18,6 +18,8 @@ create table if not exists auin_private.jobs (
   claimed boolean not null default false,
   expires timestamptz not null default now() + interval '5 minutes'
 );
+alter table auin_private.devices add column if not exists public_chat boolean not null default false;
+alter table auin_private.jobs add column if not exists guest_hash text;
 create index if not exists auin_job_expiry on auin_private.jobs(expires);
 create index if not exists auin_device_owner on auin_private.devices(owner_id);
 create table if not exists auin_private.enrollment_limits (
@@ -59,7 +61,33 @@ begin
   elsif action = 'list' and actor is not null then
     return coalesce((select jsonb_agg(jsonb_build_object('id', id, 'name', name, 'models', models,
       'ready', enabled and last_seen > now() - interval '50 seconds' and models <> '[]'::jsonb,
-      'enabled', enabled) order by name) from devices where owner_id=actor), '[]'::jsonb);
+      'enabled', enabled, 'publicChat', public_chat) order by name) from devices where owner_id=actor), '[]'::jsonb);
+  elsif action = 'guest_models' then
+    return coalesce((select jsonb_agg(distinct model.value)
+      from devices cross join lateral jsonb_array_elements_text(models) as model(value)
+      where owner_id is not null and enabled and public_chat and last_seen > now() - interval '50 seconds'), '[]'::jsonb);
+  elsif action = 'guest_result' then
+    select jobs.* into j from jobs join devices on devices.id=jobs.device_id
+      where jobs.id=(input->>'job')::uuid and jobs.guest_hash=key_hash and jobs.expires > now()
+      and devices.enabled and devices.public_chat;
+    if not found then return '{"unknown":true}'::jsonb; end if;
+    return jsonb_build_object('answer',j.answer);
+  elsif action = 'guest_enqueue' then
+    delete from enrollment_limits where expires < now();
+    insert into enrollment_limits as limits(bucket,attempts,expires)
+      values ('guest:' || (input->>'bucket'), 1, now() + interval '1 minute')
+      on conflict (bucket) do update set attempts=least(limits.attempts+1,5)
+      returning limits.attempts into attempts;
+    if attempts > 4 then return '{"limited":true}'::jsonb; end if;
+    select * into d from devices
+      where owner_id is not null and enabled and public_chat and last_seen > now() - interval '50 seconds'
+      and models ? (input->'request'->>'model')
+      and not exists(select 1 from jobs where device_id=devices.id and answer is null and expires > now())
+      order by last_seen desc limit 1 for update skip locked;
+    if not found then return '{"busy":true}'::jsonb; end if;
+    delete from jobs where device_id=d.id and expires <= now();
+    insert into jobs(device_id,request,guest_hash) values(d.id,input->'request',key_hash) returning id into found_id;
+    return jsonb_build_object('job',found_id);
   elsif action in ('poll', 'complete') then
     select * into d from devices where token_hash=key_hash;
     if not found then return '{"unknown":true}'::jsonb; end if;
@@ -75,12 +103,17 @@ begin
       and expires > now() order by expires limit 1 for update skip locked)
       returning * into j;
     return jsonb_build_object('job', j.id, 'request', j.request);
-  elsif action in ('enqueue', 'result', 'toggle', 'remove') and actor is not null then
+  elsif action in ('enqueue', 'result', 'toggle', 'remove', 'sharing') and actor is not null then
     select * into d from devices where id=(input->>'device')::uuid and owner_id=actor for update;
     if not found then return '{"unknown":true}'::jsonb; end if;
     if action = 'remove' then
       delete from devices where id=d.id and owner_id=actor;
       return '{"removed":true}'::jsonb;
+    end if;
+    if action = 'sharing' then
+      update devices set public_chat=(input->>'enabled')::boolean where id=d.id;
+      if not (input->>'enabled')::boolean then delete from jobs where device_id=d.id and guest_hash is not null; end if;
+      return '{}'::jsonb;
     end if;
     if action = 'toggle' then
       update devices set enabled=(input->>'enabled')::boolean, last_seen=null where id=d.id;

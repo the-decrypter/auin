@@ -1,11 +1,12 @@
-import { createHash, createHmac } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const token = /^[A-Za-z0-9_-]{43}$/;
 const code = /^[A-Za-z0-9_-]{22}$/;
 const model = /^[A-Za-z0-9_./:-]{1,150}$/;
 const deviceActions = new Set(['begin', 'poll', 'complete']);
-const ownerActions = new Set(['activate', 'list', 'enqueue', 'result', 'toggle', 'remove']);
+const ownerActions = new Set(['activate', 'list', 'enqueue', 'result', 'toggle', 'remove', 'sharing']);
+const guestActions = new Set(['guest_models', 'guest_enqueue', 'guest_result']);
 const digest = value => createHash('sha256').update(value).digest('hex');
 
 function validate(action, data) {
@@ -14,11 +15,16 @@ function validate(action, data) {
   if (action === 'poll') return Array.isArray(data.models) && data.models.length <= 50 && data.models.every(name => typeof name === 'string' && model.test(name) && !name.endsWith('-cloud'));
   if (action === 'complete') return uuid.test(data.job) && data.answer && typeof data.answer.text === 'string' && data.answer.text.length <= 24000 &&
     (data.answer.error === undefined || typeof data.answer.error === 'string' && data.answer.error.length <= 200);
-  if (action === 'list') return true;
+  if (action === 'list' || action === 'guest_models') return true;
+  if (action === 'guest_result') return uuid.test(data.job);
+  if (action === 'guest_enqueue') {
+    return typeof data.model === 'string' && model.test(data.model) &&
+      typeof data.prompt === 'string' && data.prompt.trim().length > 0 && data.prompt.length <= 3000;
+  }
   if (!uuid.test(data.device)) return false;
   if (action === 'remove') return true;
   if (action === 'result') return uuid.test(data.job);
-  if (action === 'toggle') return typeof data.enabled === 'boolean';
+  if (action === 'toggle' || action === 'sharing') return typeof data.enabled === 'boolean';
   const request = data.request;
   return request && typeof request.model === 'string' && model.test(request.model) &&
     Array.isArray(request.messages) && request.messages.length > 0 && request.messages.length <= 12 &&
@@ -54,10 +60,10 @@ export default async function handler(req, res) {
       if (!result.ok) return res.status(result.status === 429 ? 429 : 400).json({ error: 'Sign-in failed. Check your credentials and email verification.' });
       return res.json({ accessToken: value.access_token, confirmEmail: !value.access_token });
     }
-    if (!(deviceActions.has(action) || ownerActions.has(action)) || !validate(action, data)) {
+    if (!(deviceActions.has(action) || ownerActions.has(action) || guestActions.has(action)) || !validate(action, data)) {
       return res.status(400).json({ error: 'Invalid request.' });
     }
-    let actor = null, keyHash = null, input = data;
+    let actor = null, keyHash = null, input = data, guestToken;
     if (deviceActions.has(action)) {
       if (!token.test(credential ?? '')) return res.status(401).json({ error: 'Device authentication required.' });
       keyHash = digest(credential);
@@ -65,6 +71,17 @@ export default async function handler(req, res) {
         const ip = String(req.headers['x-vercel-forwarded-for'] ?? 'unknown').split(',')[0].trim();
         const bucket = createHmac('sha256', secret).update(ip).digest('hex');
         input = { name: data.name, activationHash: digest(data.code), bucket };
+      }
+    } else if (guestActions.has(action)) {
+      if (action === 'guest_enqueue') {
+        const ip = String(req.headers['x-vercel-forwarded-for'] ?? 'unknown').split(',')[0].trim();
+        const bucket = createHmac('sha256', secret).update(ip).digest('hex');
+        guestToken = randomBytes(32).toString('base64url');
+        keyHash = digest(guestToken);
+        input = { bucket, request: { model: data.model, messages: [{ role: 'user', content: data.prompt.trim() }] } };
+      } else if (action === 'guest_result') {
+        if (!token.test(credential ?? '')) return res.status(401).json({ error: 'Missing guest job key.' });
+        keyHash = digest(credential);
       }
     } else {
       if (!credential || credential.length > 8000) return res.status(401).json({ error: 'Sign in to continue.' });
@@ -81,7 +98,8 @@ export default async function handler(req, res) {
     });
     if (!response.ok) return res.status(502).json({ error: 'Device service is unavailable.' });
     const result = await response.json();
-    if (result.limited) return res.status(429).json({ error: 'Too many activation attempts. Try again later.' });
+    if (result.limited) return res.status(429).json({ error: 'Too many requests. Try again shortly.' });
+    if (guestToken && result.job) return res.json({ ...result, guestToken });
     return res.json(result);
   } catch {
     return res.status(502).json({ error: 'Device service is temporarily unavailable.' });

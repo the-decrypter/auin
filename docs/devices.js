@@ -91,7 +91,21 @@ async function showDevices() {
         remove.disabled = false;
       }
     });
-    if (!chatView) row.append(' ', toggle, ' ', remove);
+    if (!chatView) {
+      const sharing = document.createElement('button');
+      sharing.textContent = device.publicChat ? 'Stop public chat' : 'Allow public chat';
+      sharing.addEventListener('click', async () => {
+        if (!device.publicChat && !confirm('Let signed-out visitors send prompts to models on this device?')) return;
+        sharing.disabled = true;
+        try {
+          const reply = await exchange('sharing', { device: device.id, enabled: !device.publicChat });
+          if (reply.unknown) throw new Error('That device is no longer registered to your account.');
+          await showDevices();
+          status(device.publicChat ? 'Public chat stopped.' : 'Public chat enabled. The device appears when a local model is online.');
+        } catch (error) { status(error.message); sharing.disabled = false; }
+      });
+      row.append(' ', toggle, ' ', sharing, ' ', remove);
+    }
     return row;
   });
   el('devices').replaceChildren(...options);
