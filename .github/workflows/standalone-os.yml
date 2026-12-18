@@ -29,22 +29,38 @@ jobs:
         run: |
           curl -fsSLO --retry 3 https://buildroot.org/downloads/buildroot-2025.02.21.tar.xz
           tar -xf buildroot-2025.02.21.tar.xz
+          node_release=node-v22.24.0-linux-x64
+          curl -fsSLO --retry 3 "https://nodejs.org/dist/v22.24.0/$node_release.tar.xz"
+          printf '%s  %s\n' d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2 "$node_release.tar.xz" | sha256sum --check
+          tar -xf "$node_release.tar.xz"
+          export AUIN_NODE="$PWD/$node_release/bin/node"
           cd buildroot-2025.02.21
           make pc_x86_64_efi_defconfig
           sed -i \
             -e 's/^BR2_TARGET_GENERIC_GETTY=y$/# BR2_TARGET_GENERIC_GETTY is not set/' \
             -e 's/^BR2_TARGET_GENERIC_HOSTNAME=.*/BR2_TARGET_GENERIC_HOSTNAME="auin"/' \
             -e 's/^BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE=.*/BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE="6.12.122"/' \
-            -e 's/^BR2_TARGET_ROOTFS_EXT2_SIZE=.*/BR2_TARGET_ROOTFS_EXT2_SIZE="512M"/' \
+            -e 's/^BR2_TARGET_ROOTFS_EXT2_SIZE=.*/BR2_TARGET_ROOTFS_EXT2_SIZE="768M"/' \
             .config
           sed -i -e '/^BR2_TOOLCHAIN_BUILDROOT=y$/d' \
-            -e '/^# BR2_TOOLCHAIN_EXTERNAL is not set$/d' \
-            -e '/^# BR2_PACKAGE_NODEJS is not set$/d' .config
+            -e '/^# BR2_TOOLCHAIN_EXTERNAL is not set$/d' .config
           printf '%s\n' BR2_TOOLCHAIN_EXTERNAL=y BR2_TOOLCHAIN_EXTERNAL_BOOTLIN=y \
-            BR2_TOOLCHAIN_EXTERNAL_BOOTLIN_X86_64_GLIBC_STABLE=y BR2_PACKAGE_NODEJS=y >> .config
+            BR2_TOOLCHAIN_EXTERNAL_BOOTLIN_X86_64_GLIBC_STABLE=y \
+            BR2_PACKAGE_LINUX_FIRMWARE_IWLWIFI_22000=y \
+            BR2_PACKAGE_LINUX_FIRMWARE_IWLWIFI_22260=y \
+            BR2_PACKAGE_LINUX_FIRMWARE_IWLWIFI_9XXX=y \
+            BR2_PACKAGE_LINUX_FIRMWARE_IWLWIFI_6E=y \
+            BR2_PACKAGE_LINUX_FIRMWARE_IWLWIFI_QUZ=y \
+            BR2_PACKAGE_LINUX_FIRMWARE_MEDIATEK_MT7921=y \
+            BR2_PACKAGE_LINUX_FIRMWARE_MEDIATEK_MT7922=y \
+            BR2_PACKAGE_LINUX_FIRMWARE_MEDIATEK_MT7925=y \
+            BR2_PACKAGE_LINUX_FIRMWARE_BRCM_BCM43XX=y \
+            BR2_PACKAGE_LINUX_FIRMWARE_BRCM_BCM43XXX=y \
+            BR2_PACKAGE_LINUX_FIRMWARE_RTL_RTW88=y \
+            BR2_PACKAGE_LINUX_FIRMWARE_RTL_RTW89=y \
+            BR2_PACKAGE_LINUX_FIRMWARE_RTL_815X=y >> .config
           make olddefconfig
           grep -Fx BR2_TOOLCHAIN_EXTERNAL_BOOTLIN_X86_64_GLIBC_STABLE=y .config
-          grep -Fx BR2_PACKAGE_NODEJS=y .config
           sed -i 's/"Buildroot"/"AUIN OS"/; s/set timeout="5"/set timeout="0"/; s/console=tty1/console=tty1 quiet loglevel=0/' board/pc/grub-efi.cfg
           cat >> board/pc/linux.config <<'EOF'
           CONFIG_BLK_DEV_NVME=y
@@ -53,6 +69,35 @@ jobs:
           CONFIG_DRM_SIMPLEDRM=y
           CONFIG_DRM_FBDEV_EMULATION=y
           CONFIG_FRAMEBUFFER_CONSOLE=y
+          CONFIG_IGC=m
+          CONFIG_IXGBE=m
+          CONFIG_I40E=m
+          CONFIG_BNX2=m
+          CONFIG_TG3=m
+          CONFIG_AQTION=m
+          CONFIG_USB_NET_DRIVERS=y
+          CONFIG_USB_RTL8152=m
+          CONFIG_USB_USBNET=m
+          CONFIG_USB_NET_AX88179_178A=m
+          CONFIG_USB_NET_AX8817X=m
+          CONFIG_USB_NET_CDCETHER=m
+          CONFIG_USB_NET_CDC_NCM=m
+          CONFIG_BRCMFMAC=m
+          CONFIG_BRCMFMAC_PCIE=y
+          CONFIG_BRCMFMAC_USB=y
+          CONFIG_MT7921E=m
+          CONFIG_MT7921U=m
+          CONFIG_MT7925E=m
+          CONFIG_MT7925U=m
+          CONFIG_RTW88=m
+          CONFIG_RTW88_8822BE=m
+          CONFIG_RTW88_8822CE=m
+          CONFIG_RTW88_8821CE=m
+          CONFIG_RTW88_8822CU=m
+          CONFIG_RTW89=m
+          CONFIG_RTW89_8852AE=m
+          CONFIG_RTW89_8852BE=m
+          CONFIG_RTW89_8852CE=m
           EOF
           cat >> board/pc/post-build.sh <<'EOF'
 
@@ -69,6 +114,7 @@ jobs:
           export AUIN_CONSOLE="$GITHUB_WORKSPACE/os/buildroot/auin-console"
           export AUIN_INSTALLER="$GITHUB_WORKSPACE/os/buildroot/auin-install"
           cat >> board/pc/post-build.sh <<'EOF'
+          install -Dm755 "$AUIN_NODE" "$TARGET_DIR/usr/bin/node"
           install -Dm755 "$AUIN_CONSOLE" "$TARGET_DIR/usr/bin/auin-console"
           install -Dm755 "$AUIN_INSTALLER" "$TARGET_DIR/usr/bin/auin-install"
           install -Dm755 "$AUIN_ROOT/os/buildroot/auin-relay-start" "$TARGET_DIR/usr/bin/auin-relay-start"
@@ -79,7 +125,7 @@ jobs:
           install -Dm644 output/images/disk.img output/target/usr/share/auin/system.img
           sha256sum output/images/disk.img > output/target/usr/share/auin/system.img.sha256
           stat -c %s output/images/disk.img > output/target/usr/share/auin/system.img.size
-          sed -i 's/^BR2_TARGET_ROOTFS_EXT2_SIZE=.*/BR2_TARGET_ROOTFS_EXT2_SIZE="1152M"/' .config
+          sed -i 's/^BR2_TARGET_ROOTFS_EXT2_SIZE=.*/BR2_TARGET_ROOTFS_EXT2_SIZE="1792M"/' .config
           make olddefconfig
           make -j"$(nproc)"
       - name: Install and boot AUIN in a UEFI VM
@@ -87,9 +133,9 @@ jobs:
       - name: Package the boot-tested preview
         run: |
           mkdir preview
-          cp buildroot-2025.02.21/output/images/disk.img preview/AUIN-Standalone-Preview.img
+          cp buildroot-2025.02.21/output/images/disk.img preview/AUIN-Standalone-Setup.img
           cd preview
-          sha256sum AUIN-Standalone-Preview.img > AUIN-Standalone-Preview.img.sha256
+          sha256sum AUIN-Standalone-Setup.img > AUIN-Standalone-Setup.img.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: AUIN-standalone-UEFI-preview
@@ -98,4 +144,4 @@ jobs:
       - name: Attach the boot-tested standalone preview to v0.3.2
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload v0.3.2 preview/AUIN-Standalone-Preview.img preview/AUIN-Standalone-Preview.img.sha256 --repo "$GITHUB_REPOSITORY" --clobber
+        run: gh release upload v0.3.2 preview/AUIN-Standalone-Setup.img preview/AUIN-Standalone-Setup.img.sha256 --repo "$GITHUB_REPOSITORY" --clobber
