@@ -13,7 +13,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: auin-os-v0.3.1
+  group: auin-os-v0.3.2
   cancel-in-progress: false
 
 jobs:
@@ -31,7 +31,7 @@ jobs:
           @'
           <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
           <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-            <assemblyIdentity name="AUIN.OS.Setup" version="0.3.1.0" type="win32"/>
+            <assemblyIdentity name="AUIN.OS.Setup" version="0.3.2.0" type="win32"/>
             <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
               <security><requestedPrivileges>
                 <requestedExecutionLevel level="requireAdministrator" uiAccess="false"/>
@@ -55,22 +55,20 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
-      RELEASE_TAG: v0.3.1
+      RELEASE_TAG: v0.3.2
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: windows-setup
           path: dist
-      - name: Confirm v0.3.1 already has both ISO parts and checksum
-        run: |
-          assets=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
-          for suffix in part-00 part-01 sha256; do
-            grep -Fxq "AUIN-boot-install-amd64.iso.$suffix" <<< "$assets"
-          done
       - name: Publish the latest stable release
         run: |
           git archive --format=zip --output=dist/AUIN-Windows.zip HEAD
+          if ! gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
+              --title 'AUIN 0.3.2' --notes 'Windows Setup supports verified standalone images and automatically switches to newer verified Windows Setup releases. The existing v0.3.1 installer image remains available. Standalone operating-system updates are not included.'
+          fi
           gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber \
             dist/AUIN-ISO-Downloader.exe dist/AUIN-Windows.zip
           gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=false --latest

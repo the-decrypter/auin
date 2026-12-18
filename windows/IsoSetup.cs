@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -16,6 +17,8 @@ internal sealed class IsoSetup : Form
 {
     private const string Image = "AUIN-boot-install-amd64.iso";
     private const string StandaloneImage = "AUIN-Standalone-Setup.img";
+    private const string SetupVersion = "0.3.2";
+    private const string LegacyImageRelease = "v0.3.1";
     private const string SetupAsset = "AUIN-ISO-Downloader.exe";
     private const string Auin = "the-decrypter/auin";
     private static readonly Color Ink = Color.FromArgb(23, 25, 22);
@@ -53,7 +56,7 @@ internal sealed class IsoSetup : Form
     private static void Main()
     {
         ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
-        Web.DefaultRequestHeaders.UserAgent.ParseAdd("AUIN-OS-Setup/0.3.1");
+        Web.DefaultRequestHeaders.UserAgent.ParseAdd("AUIN-OS-Setup/" + SetupVersion);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         Application.Run(new IsoSetup());
@@ -99,7 +102,23 @@ internal sealed class IsoSetup : Form
             if (updateAsset == null) await RunOperation(CheckSetupUpdate);
             else await RunOperation(SaveSetupUpdate);
         };
-        Shown += async delegate { await RunOperation(CheckSetupUpdate); };
+        Shown += async delegate
+        {
+            await RunOperation(CheckSetupUpdate);
+            if (updateAsset == null || operation != null) return;
+            bool launched = false;
+            await RunOperation(async token =>
+            {
+                string folder = Path.Combine(Path.GetTempPath(), "AUIN-Setup-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(folder);
+                string destination = Path.Combine(folder, SetupAsset);
+                await SaveVerifiedReleaseAsset(updateRelease, updateAsset, destination, token);
+                using (var process = Process.Start(new ProcessStartInfo(destination) { UseShellExecute = false, WorkingDirectory = folder }))
+                    if (process == null) throw new IOException("The verified update could not start.");
+                launched = true;
+            });
+            if (launched) Close();
+        };
         flash.Click += async delegate { await RunOperation(WriteUsb); };
         cancel.Click += delegate { if (operation != null) operation.Cancel(); };
         FormClosing += delegate(object sender, FormClosingEventArgs e)
@@ -127,6 +146,8 @@ internal sealed class IsoSetup : Form
             status.Text = "Looking up the latest AUIN release…";
             var release = await Latest(Auin, token);
             var raw = release.assets.SingleOrDefault(asset => asset.name == StandaloneImage);
+            if (raw == null && !release.assets.Any(asset => asset.name == Image + ".part-00"))
+                release = await ReadRelease(Auin, "tags/" + LegacyImageRelease, token);
             using (var dialog = new SaveFileDialog
             {
                 Title = raw == null ? "Save legacy AUIN installer" : "Save standalone AUIN installer",
@@ -184,21 +205,17 @@ internal sealed class IsoSetup : Form
         try
         {
             var release = await Latest(Auin, token);
-            var asset = Find(release, SetupAsset);
-            string expected = DigestFor(asset);
-            string actual = await Task.Run(() =>
-            {
-                using (var input = File.OpenRead(Application.ExecutablePath))
-                using (var sha = SHA256.Create())
-                    return BitConverter.ToString(sha.ComputeHash(input)).Replace("-", "");
-            }, token);
-            if (String.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
+            Version installed = new Version(SetupVersion);
+            Version offered;
+            if (!Version.TryParse(release.tag_name.TrimStart('v'), out offered) || offered <= installed)
             {
                 updateAsset = null;
-                update.Text = "Windows Setup is current · " + release.tag_name;
+                update.Text = "Windows Setup " + SetupVersion + " is current";
             }
             else
             {
+                var asset = Find(release, SetupAsset);
+                DigestFor(asset);
                 updateRelease = release;
                 updateAsset = asset;
                 update.Text = "Download verified Windows Setup update · " + release.tag_name;
@@ -386,9 +403,14 @@ internal sealed class IsoSetup : Form
         status.Text = "USB verified. Safely eject it, then boot the worker from the USB.";
     }
 
-    private static async Task<Release> Latest(string repo, CancellationToken token)
+    private static Task<Release> Latest(string repo, CancellationToken token)
     {
-        string json = await ReadText(new Uri("https://api.github.com/repos/" + repo + "/releases/latest"), token);
+        return ReadRelease(repo, "latest", token);
+    }
+
+    private static async Task<Release> ReadRelease(string repo, string selector, CancellationToken token)
+    {
+        string json = await ReadText(new Uri("https://api.github.com/repos/" + repo + "/releases/" + selector), token);
         var release = new JavaScriptSerializer().Deserialize<Release>(json);
         if (release == null || String.IsNullOrEmpty(release.tag_name) || release.assets == null)
             throw new IOException("GitHub did not return a usable release.");
