@@ -15,6 +15,14 @@
 <label>Find a model<input id="search" type="search" placeholder="Company or model name"></label>
 <label>Catalog<select id="catalog" size="8"></select></label>
 <output id="model-status"></output>
+<button type="button" id="community-catalog">Search Ollama</button>
+<section id="registry" hidden>
+<label>Ollama model family<select id="registry-family"></select></label>
+<label>Published versions<select id="registry-tag"></select></label>
+<button type="button" id="registry-more">Next results</button>
+<button type="button" id="estimate">Check fit on available GPUs</button>
+<output id="registry-status" role="status"></output>
+</section>
 <button type="button" id="download" disabled>Request download</button>
 <button type="button" id="refresh">Refresh availability</button>
 </details>

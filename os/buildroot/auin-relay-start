@@ -1,5 +1,7 @@
 #!/bin/sh
 # Wait for the locally chosen device name before registering the device.
 while [ ! -f /etc/auin-configured ]; do sleep 2; done
+AUIN_CHAT_SLOTS=$(cat /etc/auin-chat-slots 2>/dev/null || printf 1)
+export AUIN_CHAT_SLOTS
 export AUIN_DATA_DIR=/var/lib/auin
 exec /usr/bin/node /usr/lib/auin/relay-worker.mjs

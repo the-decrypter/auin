@@ -21,6 +21,8 @@ create table if not exists auin_private.jobs (
 alter table auin_private.devices add column if not exists public_chat boolean not null default false;
 alter table auin_private.devices add column if not exists can_pull boolean not null default false;
 alter table auin_private.devices add column if not exists public_pulls boolean not null default false;
+alter table auin_private.devices add column if not exists gpu_free_mib integer;
+alter table auin_private.devices add column if not exists chat_slots integer not null default 1;
 alter table auin_private.jobs add column if not exists guest_hash text;
 create index if not exists auin_job_expiry on auin_private.jobs(expires);
 create index if not exists auin_device_owner on auin_private.devices(owner_id);
@@ -69,6 +71,8 @@ begin
       'models', coalesce((select jsonb_agg(distinct model.value)
         from devices cross join lateral jsonb_array_elements_text(models) as model(value)
         where owner_id is not null and enabled and public_chat and last_seen > now() - interval '50 seconds'), '[]'::jsonb),
+      'maxGpuFreeMiB', (select max(gpu_free_mib) from devices where owner_id is not null and enabled and public_chat
+        and last_seen > now() - interval '50 seconds'),
       'downloads', exists(select 1 from devices where owner_id is not null and enabled and public_chat
         and public_pulls and can_pull and last_seen > now() - interval '50 seconds'));
   elsif action = 'guest_models' then
@@ -107,14 +111,15 @@ begin
     select * into d from devices
       where owner_id is not null and enabled and public_chat and last_seen > now() - interval '50 seconds'
       and models ? (input->'request'->>'model')
-      and not exists(select 1 from jobs where device_id=devices.id and answer is null and expires > now())
+      and not exists(select 1 from jobs where device_id=devices.id and answer is null and expires > now() and request->>'kind'='model_pull')
+      and (select count(*) from jobs where device_id=devices.id and answer is null and expires > now()) < chat_slots
       order by last_seen desc limit 1 for update skip locked;
     if not found then return '{"busy":true}'::jsonb; end if;
     delete from jobs where device_id=d.id and expires <= now();
     insert into jobs(device_id,request,guest_hash) values(d.id,input->'request',key_hash) returning id into found_id;
     return jsonb_build_object('job',found_id);
   elsif action in ('poll', 'complete') then
-    select * into d from devices where token_hash=key_hash;
+    select * into d from devices where token_hash=key_hash for update;
     if not found then return '{"unknown":true}'::jsonb; end if;
     if d.owner_id is null then return '{"pending":true}'::jsonb; end if;
     if not d.enabled then return '{"disabled":true}'::jsonb; end if;
@@ -123,7 +128,9 @@ begin
         where id=(input->>'job')::uuid and device_id=d.id and claimed and answer is null and expires > now();
       return '{}'::jsonb;
     end if;
-    update devices set last_seen=now(), models=input->'models', can_pull=coalesce((input->>'modelPull')::boolean,false) where id=d.id;
+    update devices set last_seen=now(), models=input->'models', can_pull=coalesce((input->>'modelPull')::boolean,false),
+      gpu_free_mib=(input->>'gpuFreeMiB')::integer, chat_slots=coalesce((input->>'chatSlots')::integer,1) where id=d.id;
+    if coalesce((input->>'claim')::boolean,true) = false then return '{}'::jsonb; end if;
     update jobs set claimed=true where id=(select id from jobs where device_id=d.id and not claimed
       and expires > now() order by expires limit 1 for update skip locked)
       returning * into j;
@@ -172,7 +179,10 @@ begin
       or not (d.models ? (input->'request'->>'model')) then
       return '{"offline":true}'::jsonb;
     end if;
-    if exists(select 1 from jobs where device_id=d.id and answer is null) then return '{"busy":true}'::jsonb; end if;
+    if exists(select 1 from jobs where device_id=d.id and answer is null and request->>'kind'='model_pull')
+      or (select count(*) from jobs where device_id=d.id and answer is null) >= d.chat_slots then
+      return '{"busy":true}'::jsonb;
+    end if;
     insert into jobs(device_id,request) values (d.id,input->'request') returning id into found_id;
     return jsonb_build_object('job',found_id);
   end if;

@@ -5,6 +5,10 @@ data=/var/lib/auin-model-store
 engine="$data/engine/bin/ollama"
 export OLLAMA_HOST=127.0.0.1:11434
 export OLLAMA_MODELS="$data/models"
+slots=$(cat /etc/auin-chat-slots 2>/dev/null || printf 1)
+case "$slots" in 2|3) nvidia-smi -L >/dev/null 2>&1 || slots=1 ;; *) slots=1 ;; esac
+export OLLAMA_MAX_LOADED_MODELS="$slots"
+export OLLAMA_NUM_PARALLEL=1
 export HOME="$data/home"
 
 storage() {

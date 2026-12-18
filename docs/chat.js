@@ -213,3 +213,61 @@ el('chat').addEventListener('submit', async event => {
 });
 renderCatalog();
 refresh();
+
+let registryPage = 1;
+let registryTerm = '';
+let registryRevision = 0;
+async function registry(mode, q, page) {
+  const parameters = new URLSearchParams({ mode, q, ...(page ? { page } : {}) });
+  const response = await fetch('/api/ollama-catalog?' + parameters);
+  const value = await response.json();
+  if (!response.ok) throw new Error(value.error);
+  return value;
+}
+const registryStatus = message => { el('registry-status').textContent = message; };
+async function showFamilies() {
+  const id = ++registryRevision;
+  registryStatus('Searching the Ollama library…');
+  el('registry-tag').replaceChildren();
+  try {
+    const result = await registry('search', registryTerm, registryPage);
+    if (id !== registryRevision) return;
+    el('registry-family').replaceChildren(...result.items.map(name => new Option(name, name)));
+    el('registry-more').disabled = !result.items.length;
+    if (result.items.length) await showTags();
+    else registryStatus('No more results. Search a different model name.');
+  } catch (error) { if (id === registryRevision) registryStatus(error.message); }
+}
+async function showTags() {
+  const name = el('registry-family').value;
+  if (!name) return;
+  const id = ++registryRevision;
+  registryStatus('Loading published versions…');
+  try {
+    const result = await registry('tags', name);
+    if (id !== registryRevision) return;
+    el('registry-tag').replaceChildren(...result.items.map(model => new Option(model, model)));
+    registryStatus(result.items.length ? 'Copy a version name to use in Device settings. Ready versions also appear in chat.' : 'No versions found.');
+  } catch (error) { if (id === registryRevision) registryStatus(error.message); }
+}
+el('community-catalog').addEventListener('click', () => {
+  el('registry').hidden = false;
+  registryPage = 1;
+  registryTerm = el('search').value.trim();
+  showFamilies();
+});
+el('registry-more').addEventListener('click', () => { registryPage++; showFamilies(); });
+el('registry-family').addEventListener('change', showTags);
+el('estimate').addEventListener('click', async () => {
+  const model = el('registry-tag').value;
+  if (!model) return;
+  registryStatus('Checking download size and public GPU availability…');
+  try {
+    const [{ bytes }, { maxGpuFreeMiB }] = await Promise.all([registry('size', model), exchange('guest_catalog')]);
+    const gib = bytes / 1073741824;
+    const size = gib.toFixed(1) + ' GiB download. ';
+    if (!maxGpuFreeMiB) registryStatus(size + 'No public host has reported free NVIDIA GPU memory.');
+    else if (bytes / 1048576 + 1024 <= maxGpuFreeMiB) registryStatus(size + 'Likely fits the best reported GPU with a modest context. This is an estimate.');
+    else registryStatus(size + 'The reported GPUs are unlikely to fit it fully. Choose a smaller version or expect CPU offload.');
+  } catch (error) { registryStatus(error.message); }
+});

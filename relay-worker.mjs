@@ -1,3 +1,5 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { randomBytes } from 'node:crypto';
 import { hostname, homedir } from 'node:os';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
@@ -87,13 +89,33 @@ async function run(request, models) {
   } catch { return { text: '', error: 'The worker did not complete the reply.' }; }
 }
 
+const exec = promisify(execFile);
+const wantedSlots = Number(process.env.AUIN_CHAT_SLOTS || 1);
+const active = new Map();
+let gpuFreeMiB = null;
+let lastGpuCheck = 0;
+async function checkGpu() {
+  if (Date.now() - lastGpuCheck < 30000) return gpuFreeMiB;
+  lastGpuCheck = Date.now();
+  try {
+    const { stdout } = await exec('nvidia-smi', ['--query-gpu=memory.free', '--format=csv,noheader,nounits'], { timeout: 2500 });
+    const values = stdout.trim().split(/\r?\n/).filter(line => /^\d+$/.test(line.trim())).map(Number);
+    gpuFreeMiB = values.length ? Math.max(...values) : null;
+  } catch { gpuFreeMiB = null; }
+  return gpuFreeMiB;
+}
+
 let codeExpires = 0;
 let activationCode;
 while (true) {
   try {
     const available = await getModels();
     const models = available ?? [];
-    const reply = await exchange('poll', { models, modelPull: available !== null });
+    const gpu = await checkGpu();
+    const chatSlots = gpu !== null && [2, 3].includes(wantedSlots) ? wantedSlots : 1;
+    const pulling = [...active.values()].includes('model_pull');
+    const reply = await exchange('poll', { models, modelPull: available !== null, gpuFreeMiB: gpu, chatSlots,
+      claim: !pulling && active.size < chatSlots });
     if (reply.pending || reply.unknown) {
       if (reply.unknown || Date.now() >= codeExpires) {
         activationCode = random(16);
@@ -108,11 +130,15 @@ while (true) {
       codeExpires = 0;
       await show({ message: models.length ? 'Ready in AUIN Online.' : 'Activated. Download a model to become ready.' });
       if (reply.job) {
-        const answer = reply.request?.kind === 'model_pull' ? await pullModel(reply.request.model) : await run(reply.request, models);
-        await exchange('complete', { job: reply.job, answer });
+        const kind = reply.request?.kind === 'model_pull' ? 'model_pull' : 'chat';
+        active.set(reply.job, kind);
+        const work = kind === 'model_pull' ? pullModel(reply.request.model) : run(reply.request, models);
+        work.then(answer => exchange('complete', { job: reply.job, answer }))
+          .catch(error => console.error('AUIN could not report a device job:', error.message))
+          .finally(() => active.delete(reply.job));
       }
     }
-    await wait(12000);
+    await wait(active.size ? 3000 : 12000);
   } catch {
     await show({ message: 'Waiting for the AUIN device service.' });
     await wait(30000);

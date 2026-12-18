@@ -69,6 +69,44 @@ wifi_setup() {
     connmanctl || true
 }
 
+gpu_settings() {
+    clear_screen
+    printf '\033[33mAUIN\033[0m  /  Graphics and drivers\n\n'
+    found=no
+    for device in /sys/bus/pci/devices/*; do
+        [ -r "$device/vendor" ] && [ "$(cat "$device/vendor")" = 0x10de ] || continue
+        case "$(cat "$device/class")" in 0x03*) ;; *) continue ;; esac
+        found=yes
+        driver=$(readlink "$device/driver" || true)
+        printf 'NVIDIA PCI device %s · ID %s · driver %s\n' "${device##*/}" "$(cat "$device/device")" "${driver##*/}"
+    done
+    if [ "$found" = no ]; then
+        printf 'No NVIDIA graphics device detected. AUIN can use the CPU.\n'
+    elif command -v nvidia-smi >/dev/null && nvidia-smi --query-gpu=name,driver_version,memory.total,memory.free --format=csv; then
+        printf '\nNVIDIA driver is responding. Loaded models still need enough VRAM.\n'
+    else
+        printf '\nNVIDIA compute driver needs attention. AUIN will use the CPU until a compatible driver is installed.\n'
+    fi
+    printf '\nPress any key to return.'
+    wait_key
+}
+
+model_parallelism() {
+    clear_screen
+    printf '\033[33mAUIN\033[0m  /  Parallel model jobs\n\n'
+    printf 'Choose 1, 2 or 3. Parallel jobs require a working NVIDIA driver and enough VRAM.\n'
+    printf 'The relay uses one slot if NVIDIA is unavailable. This setting applies after reboot.\n\n'
+    printf 'Slots [1]: '
+    IFS= read -r slots
+    case "$slots" in
+        ''|1) printf '1\n' > /etc/auin-chat-slots ;;
+        2|3) printf '%s\n' "$slots" > /etc/auin-chat-slots ;;
+        *) printf 'Setting unchanged.\n'; wait_key; return ;;
+    esac
+    printf 'Saved. Press any key to return.'
+    wait_key
+}
+
 models() {
     while :; do
         clear_screen
@@ -139,7 +177,7 @@ while :; do
     while :; do
         clear_screen
         printf '\033[33mAUIN\033[0m  /  Device controls\n\n'
-        printf '  1  Hardware\n  2  Network\n  3  Shut down\n  4  Change device name\n  5  Network setup\n  6  Restart\n  7  Website activation\n  8  Models\n  0  Hide console\n\n'
+        printf '  1  Hardware\n  2  Network\n  3  Shut down\n  4  Change device name\n  5  Network setup\n  6  Restart\n  7  Website activation\n  8  Models\n  9  Graphics and drivers\n  10 Parallel model jobs\n  0  Hide console\n\n'
         printf 'Choose a number, then press Enter. '
         IFS= read -r choice
         case "$choice" in
@@ -155,6 +193,8 @@ while :; do
             6) reboot ;;
             7) activation ;;
             8) models ;;
+            9) gpu_settings ;;
+            10) model_parallelism ;;
             0) break ;;
         esac
     done

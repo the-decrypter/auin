@@ -15,7 +15,10 @@ const digest = value => createHash('sha256').update(value).digest('hex');
 function validate(action, data) {
   if (action === 'begin') return typeof data.name === 'string' && data.name.length > 0 && data.name.length <= 80 && code.test(data.code);
   if (action === 'activate') return code.test(data.code);
-  if (action === 'poll') return (data.modelPull === undefined || typeof data.modelPull === 'boolean') && Array.isArray(data.models) && data.models.length <= 50 && data.models.every(name => typeof name === 'string' && model.test(name) && !name.endsWith('-cloud'));
+  if (action === 'poll') return (data.claim === undefined || typeof data.claim === 'boolean') &&
+    (data.chatSlots === undefined || (Number.isInteger(data.chatSlots) && data.chatSlots >= 1 && data.chatSlots <= 3)) &&
+    (data.gpuFreeMiB == null || (Number.isInteger(data.gpuFreeMiB) && data.gpuFreeMiB >= 0 && data.gpuFreeMiB <= 1024 * 1024)) &&
+    (data.modelPull === undefined || typeof data.modelPull === 'boolean') && Array.isArray(data.models) && data.models.length <= 50 && data.models.every(name => typeof name === 'string' && model.test(name) && !name.endsWith('-cloud'));
   if (action === 'complete') return uuid.test(data.job) && data.answer && typeof data.answer.text === 'string' && data.answer.text.length <= 24000 &&
     (data.answer.error === undefined || typeof data.answer.error === 'string' && data.answer.error.length <= 200);
   if (action === 'list' || (action === 'guest_models' || action === 'guest_catalog')) return true;
