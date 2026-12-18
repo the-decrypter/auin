@@ -42,6 +42,33 @@ network() {
     ip route show
 }
 
+if [ -r /usr/share/auin/system.img ]; then
+    while :; do
+        /usr/bin/auin-install || { printf '\nPress any key to return.'; wait_key; }
+    done
+fi
+
+change_name() {
+    printf '\nDevice name (letters, digits, hyphens): '
+    IFS= read -r new_name
+    if printf '%s\n' "$new_name" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$'; then
+        printf '%s\n' "$new_name" > /etc/hostname
+        hostname "$new_name"
+    else
+        printf 'Name unchanged. Press any key.'
+        wait_key
+    fi
+}
+
+if [ ! -e /etc/auin-configured ]; then
+    clear_screen
+    printf '\033[33mAUIN\033[0m  /  First start\n\n'
+    printf 'Ethernet connects automatically. Name this device to finish local setup.\n'
+    change_name
+    touch /etc/auin-configured
+fi
+
+
 while :; do
     clear_screen
     printf '\033[?25l'
@@ -50,7 +77,7 @@ while :; do
     while :; do
         clear_screen
         printf '\033[33mAUIN\033[0m  /  Device controls\n\n'
-        printf '  1  Hardware\n  2  Network\n  3  Shut down\n  0  Hide console\n\n'
+        printf '  1  Hardware\n  2  Network\n  3  Shut down\n  4  Change device name\n  5  Network setup\n  6  Restart\n  0  Hide console\n\n'
         printf 'Choose a number, then press Enter. '
         IFS= read -r choice
         case "$choice" in
@@ -61,6 +88,9 @@ while :; do
                 IFS= read -r answer
                 if [ "$answer" = yes ]; then poweroff; fi
                 ;;
+            4) change_name ;;
+            5) clear_screen; connmanctl || true ;;
+            6) reboot ;;
             0) break ;;
         esac
     done

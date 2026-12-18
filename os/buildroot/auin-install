@@ -1,0 +1,50 @@
+#!/bin/sh
+set -eu
+payload=/usr/share/auin/system.img
+
+eligible() {
+    disk=$1
+    case "$disk" in vda|vdb|vdc|sd[a-z]|nvme[0-9]n[0-9]|mmcblk[0-9]) ;; *) return 1 ;; esac
+    base=/sys/block/$disk
+    [ -b "/dev/$disk" ] && [ "$(cat "$base/ro")" = 0 ] || return 1
+    [ "$(( $(cat "$base/size") * 512 ))" -ge "$(wc -c < "$payload")" ] || return 1
+    for entry in "$base" "$base"/*; do
+        [ -f "$entry/dev" ] || continue
+        id=$(cat "$entry/dev")
+        if awk -v id="$id" '$3 == id {hit=1} END {exit !hit}' /proc/self/mountinfo; then return 1; fi
+        for holder in "$entry"/holders/*; do [ ! -e "$holder" ] || return 1; done
+        if grep -q "^/dev/${entry##*/} " /proc/swaps; then return 1; fi
+    done
+}
+
+printf '\033[2J\033[H\033[33mAUIN\033[0m  /  Install system\n\n'
+printf 'Choose the drive that will run AUIN. Installation erases that drive.\n\n'
+for entry in /sys/block/*; do
+    disk=${entry##*/}
+    if eligible "$disk"; then
+        size=$(( $(cat "$entry/size") / 1953125 ))
+        printf '  %s  %s GB  %s\n' "$disk" "$size" "$(cat "$entry/device/model" 2>/dev/null || true)"
+    fi
+done
+printf '\nDrive name, or Enter to go back: '
+IFS= read -r disk
+[ -n "$disk" ] || exit 0
+if ! eligible "$disk"; then printf 'That drive is unavailable.\n'; exit 1; fi
+printf 'Type erase %s to confirm: ' "$disk"
+IFS= read -r answer
+[ "$answer" = "erase $disk" ] || exit 0
+eligible "$disk" || exit 1
+destination=/dev/$disk
+printf 'Writing AUIN to %s…\n' "$destination"
+dd if="$payload" of="$destination" bs=4M conv=fsync
+printf 'Verifying the installed image…\n'
+expected=$(sha256sum "$payload")
+expected=${expected%% *}
+actual=$(head -c "$(wc -c < "$payload")" "$destination" | sha256sum)
+[ "${actual%% *}" = "$expected" ] || { printf 'Verification failed. Keep the installer attached.\n'; exit 1; }
+sync
+printf '\nAUIN installed. Remove the setup media before starting the PC again.\n'
+printf 'Press Enter to shut down. '
+IFS= read -r answer
+poweroff
+

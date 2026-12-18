@@ -8,7 +8,7 @@ on:
       - .github/workflows/standalone-os.yml
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   preview:
@@ -32,7 +32,10 @@ jobs:
             -e 's/^BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE=.*/BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE="6.12.122"/' \
             -e 's/^BR2_TARGET_ROOTFS_EXT2_SIZE=.*/BR2_TARGET_ROOTFS_EXT2_SIZE="256M"/' \
             .config
+          sed -i -e '/^BR2_PACKAGE_HOST_LINUX_HEADERS_CUSTOM_6_1=y$/d' \
+            -e 's/^# BR2_PACKAGE_HOST_LINUX_HEADERS_CUSTOM_6_12 is not set$/BR2_PACKAGE_HOST_LINUX_HEADERS_CUSTOM_6_12=y/' .config
           make olddefconfig
+          grep -Fx BR2_PACKAGE_HOST_LINUX_HEADERS_CUSTOM_6_12=y .config
           sed -i 's/"Buildroot"/"AUIN OS"/; s/set timeout="5"/set timeout="0"/; s/console=tty1/console=tty1 quiet loglevel=0/' board/pc/grub-efi.cfg
           cat >> board/pc/linux.config <<'EOF'
           CONFIG_BLK_DEV_NVME=y
@@ -54,9 +57,15 @@ jobs:
           OS_RELEASE
           EOF
           export AUIN_CONSOLE="$GITHUB_WORKSPACE/os/buildroot/auin-console"
+          export AUIN_INSTALLER="$GITHUB_WORKSPACE/os/buildroot/auin-install"
           cat >> board/pc/post-build.sh <<'EOF'
           install -Dm755 "$AUIN_CONSOLE" "$TARGET_DIR/usr/bin/auin-console"
+          install -Dm755 "$AUIN_INSTALLER" "$TARGET_DIR/usr/bin/auin-install"
           EOF
+          make -j"$(nproc)"
+          install -Dm644 output/images/disk.img output/target/usr/share/auin/system.img
+          sed -i 's/^BR2_TARGET_ROOTFS_EXT2_SIZE=.*/BR2_TARGET_ROOTFS_EXT2_SIZE="640M"/' .config
+          make olddefconfig
           make -j"$(nproc)"
       - name: Boot the raw image in a UEFI VM
         run: |
@@ -79,11 +88,15 @@ jobs:
       - name: Package the boot-tested preview
         run: |
           mkdir preview
-          cp buildroot-2025.02.21/output/images/disk.img preview/AUIN-standalone-x86_64.img
+          cp buildroot-2025.02.21/output/images/disk.img preview/AUIN-Standalone-Preview.img
           cd preview
-          sha256sum AUIN-standalone-x86_64.img > AUIN-standalone-x86_64.img.sha256
+          sha256sum AUIN-Standalone-Preview.img > AUIN-Standalone-Preview.img.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: AUIN-standalone-UEFI-preview
           path: preview/
           if-no-files-found: error
+      - name: Attach the boot-tested standalone preview to v0.3.2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload v0.3.2 preview/AUIN-Standalone-Preview.img preview/AUIN-Standalone-Preview.img.sha256 --repo "$GITHUB_REPOSITORY" --clobber
