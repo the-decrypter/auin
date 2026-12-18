@@ -1,13 +1,6 @@
 name: Publish AUIN OS Setup
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - windows/IsoSetup.cs
-      - windows/UsbWriter.cs
-      - windows/auin-setup.ico.base64
-      - .github/workflows/iso-downloader.yml
 
 permissions:
   contents: write

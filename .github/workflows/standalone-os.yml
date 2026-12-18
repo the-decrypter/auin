@@ -1,15 +1,9 @@
 name: Build standalone AUIN OS preview
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - os/buildroot/**
-      - relay-worker.mjs
-      - .github/workflows/standalone-os.yml
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: standalone-auin-os
@@ -34,6 +28,10 @@ jobs:
           printf '%s  %s\n' d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2 "$node_release.tar.xz" | sha256sum --check
           tar -xf "$node_release.tar.xz"
           export AUIN_NODE="$PWD/$node_release/bin/node"
+          curl -fsSL --retry 3 https://registry.npmjs.org/qrcode-generator/-/qrcode-generator-1.4.4.tgz -o auin-qr-package.tgz
+          test "$(openssl dgst -sha512 -binary auin-qr-package.tgz | base64 -w0)" = 'HM7yY8O2ilqhmULxGMpcHSF1EhJJ9yBj8gvDEuZ6M+KGJ0YY2hKpnXvRD+hZPLrDVck3ExIGhmPtSdcjC+guuw=='
+          tar -xOf auin-qr-package.tgz package/qrcode.js > auin-qrcode.cjs
+          export AUIN_QR="$PWD/auin-qrcode.cjs"
           cd buildroot-2025.02.21
           make pc_x86_64_efi_defconfig
           sed -i \
@@ -114,6 +112,8 @@ jobs:
           export AUIN_CONSOLE="$GITHUB_WORKSPACE/os/buildroot/auin-console"
           export AUIN_INSTALLER="$GITHUB_WORKSPACE/os/buildroot/auin-install"
           cat >> board/pc/post-build.sh <<'EOF'
+          install -Dm644 "$AUIN_QR" "$TARGET_DIR/usr/lib/auin/qrcode.cjs"
+          install -Dm644 "$AUIN_ROOT/os/buildroot/auin-pair-screen.mjs" "$TARGET_DIR/usr/lib/auin/pair-screen.mjs"
           install -Dm755 "$AUIN_NODE" "$TARGET_DIR/usr/bin/node"
           install -Dm755 "$AUIN_CONSOLE" "$TARGET_DIR/usr/bin/auin-console"
           install -Dm755 "$AUIN_INSTALLER" "$TARGET_DIR/usr/bin/auin-install"
@@ -141,7 +141,3 @@ jobs:
           name: AUIN-standalone-UEFI-preview
           path: preview/
           if-no-files-found: error
-      - name: Attach the boot-tested standalone preview to v0.3.2
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload v0.3.2 preview/AUIN-Standalone-Setup.img preview/AUIN-Standalone-Setup.img.sha256 --repo "$GITHUB_REPOSITORY" --clobber

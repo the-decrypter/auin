@@ -18,7 +18,7 @@ internal sealed class IsoSetup : Form
     private const string Image = "AUIN-boot-install-amd64.iso";
     private const string StandaloneImage = "AUIN-Standalone-Setup.img";
     private const string SetupVersion = "0.3.2";
-    private const string LegacyImageRelease = "v0.3.1";
+    private const string PreviewImage = "AUIN-Standalone-Preview.img";
     private const string SetupAsset = "AUIN-ISO-Downloader.exe";
     private const string Auin = "the-decrypter/auin";
     private static readonly Color Ink = Color.FromArgb(23, 25, 22);
@@ -41,6 +41,13 @@ internal sealed class IsoSetup : Form
     public sealed class Release
     {
         public string tag_name { get; set; }
+        public bool prerelease { get; set; }
+        public override string ToString()
+        {
+            if (assets.Any(asset => asset.name == StandaloneImage)) return tag_name + "  ·  Standalone AUIN";
+            if (assets.Any(asset => asset.name == PreviewImage)) return tag_name + "  ·  Standalone preview";
+            return tag_name + "  ·  Legacy installer" + (prerelease ? " (prerelease)" : "");
+        }
         public Asset[] assets { get; set; }
     }
 
@@ -143,15 +150,19 @@ internal sealed class IsoSetup : Form
     {
         await RunOperation(async token =>
         {
-            status.Text = "Looking up the latest AUIN release…";
-            var release = await Latest(Auin, token);
-            var raw = release.assets.SingleOrDefault(asset => asset.name == StandaloneImage);
-            if (raw == null && !release.assets.Any(asset => asset.name == Image + ".part-00"))
-                release = await ReadRelease(Auin, "tags/" + LegacyImageRelease, token);
+            status.Text = "Finding published installer versions…";
+            var release = await ChooseRelease(token);
+            if (release == null)
+            {
+                status.Text = "Choose Download image to select a version.";
+                return;
+            }
+            var raw = release.assets.FirstOrDefault(asset => asset.name == StandaloneImage) ??
+                release.assets.FirstOrDefault(asset => asset.name == PreviewImage);
             using (var dialog = new SaveFileDialog
             {
                 Title = raw == null ? "Save legacy AUIN installer" : "Save standalone AUIN installer",
-                FileName = raw == null ? Image : StandaloneImage,
+                FileName = raw == null ? Image : raw.name,
                 Filter = raw == null ? "ISO image (*.iso)|*.iso" : "Disk image (*.img)|*.img"
             })
             {
@@ -172,6 +183,47 @@ internal sealed class IsoSetup : Form
         });
     }
 
+    private async Task<Release> ChooseRelease(CancellationToken token)
+    {
+        var uri = new Uri("https://api.github.com/repos/" + Auin + "/releases?per_page=30");
+        var releases = new JavaScriptSerializer().Deserialize<Release[]>(await ReadText(uri, token));
+        var available = releases.Where(release => release.assets != null &&
+            (release.assets.Any(asset => asset.name == StandaloneImage || asset.name == PreviewImage) ||
+             new[] { ".part-00", ".part-01", ".sha256" }.All(suffix =>
+                 release.assets.Any(asset => asset.name == Image + suffix))))
+            .OrderBy(release => release.prerelease).ToArray();
+        if (available.Length == 0) throw new IOException("GitHub has no published AUIN installer images.");
+
+        using (var picker = new Form
+        {
+            Text = "Choose an AUIN image",
+            StartPosition = FormStartPosition.CenterParent,
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            MaximizeBox = false,
+            MinimizeBox = false,
+            BackColor = Ink,
+            ForeColor = Paper,
+            Font = Font,
+            ClientSize = new Size(490, 160)
+        })
+        {
+            var label = new Label { Text = "Which version do you want to put on USB?" };
+            label.SetBounds(20, 19, 450, 26);
+            var list = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+            list.SetBounds(20, 56, 448, 29);
+            list.Items.AddRange(available);
+            list.SelectedIndex = 0;
+            var next = new Button { Text = "Continue", DialogResult = DialogResult.OK };
+            var back = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel };
+            next.SetBounds(253, 104, 100, 34);
+            back.SetBounds(367, 104, 100, 34);
+            picker.AcceptButton = next;
+            picker.CancelButton = back;
+            picker.Controls.AddRange(new Control[] { label, list, next, back });
+            return picker.ShowDialog(this) == DialogResult.OK ? (Release)list.SelectedItem : null;
+        }
+    }
+
     private async void ChooseLocalImage(object sender, EventArgs e)
     {
         using (var dialog = new OpenFileDialog
@@ -185,7 +237,7 @@ internal sealed class IsoSetup : Form
             {
                 string path = dialog.FileName;
                 string name = Path.GetFileName(path);
-                if (name != StandaloneImage && name != Image)
+                if (name != StandaloneImage && name != PreviewImage && name != Image)
                     throw new IOException("Select an original AUIN setup image.");
                 string checksum = File.ReadAllText(path + ".sha256");
                 var match = Regex.Match(checksum, @"\A([a-fA-F0-9]{64})[ \t]+\*?" + Regex.Escape(name) + @"\s*\z");

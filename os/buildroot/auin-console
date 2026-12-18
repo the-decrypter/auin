@@ -75,12 +75,8 @@ activation() {
         printf '\033[33mAUIN\033[0m  /  Website activation\n\n'
         printf 'Open https://www.skinteractive.online/activate on your phone or PC.\n'
         if [ -r /var/lib/auin/cloud-status.json ]; then
-            /usr/bin/node -e '
-                const fs = require("node:fs");
-                const status = JSON.parse(fs.readFileSync("/var/lib/auin/cloud-status.json", "utf8"));
-                if (status.code) console.log("\nActivation code  " + status.code);
-                console.log("\n" + status.message);
-            ' 2>/dev/null || printf '\nWaiting for the device status.\n'
+            /usr/bin/node /usr/lib/auin/pair-screen.mjs 2>/dev/null ||
+                printf '\nWaiting for the device status.\n'
         else
             printf '\nWaiting for the network and activation service.\n'
         fi
