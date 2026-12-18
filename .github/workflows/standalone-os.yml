@@ -11,6 +11,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: standalone-auin-os
+  cancel-in-progress: true
+
 jobs:
   preview:
     runs-on: ubuntu-24.04
@@ -33,13 +37,14 @@ jobs:
             -e 's/^BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE=.*/BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE="6.12.122"/' \
             -e 's/^BR2_TARGET_ROOTFS_EXT2_SIZE=.*/BR2_TARGET_ROOTFS_EXT2_SIZE="512M"/' \
             .config
-          sed -i -e '/^BR2_PACKAGE_HOST_LINUX_HEADERS_CUSTOM_6_1=y$/d' \
-            -e 's/^# BR2_PACKAGE_HOST_LINUX_HEADERS_CUSTOM_6_12 is not set$/BR2_PACKAGE_HOST_LINUX_HEADERS_CUSTOM_6_12=y/' .config
-          sed -i '/^# BR2_INSTALL_LIBSTDCPP is not set$/d; /^# BR2_PACKAGE_NODEJS is not set$/d' .config
-          printf '%s\n' BR2_INSTALL_LIBSTDCPP=y BR2_PACKAGE_NODEJS=y >> .config
+          sed -i -e '/^BR2_TOOLCHAIN_BUILDROOT=y$/d' \
+            -e '/^# BR2_TOOLCHAIN_EXTERNAL is not set$/d' \
+            -e '/^# BR2_PACKAGE_NODEJS is not set$/d' .config
+          printf '%s\n' BR2_TOOLCHAIN_EXTERNAL=y BR2_TOOLCHAIN_EXTERNAL_BOOTLIN=y \
+            BR2_TOOLCHAIN_EXTERNAL_BOOTLIN_X86_64_GLIBC_STABLE=y BR2_PACKAGE_NODEJS=y >> .config
           make olddefconfig
+          grep -Fx BR2_TOOLCHAIN_EXTERNAL_BOOTLIN_X86_64_GLIBC_STABLE=y .config
           grep -Fx BR2_PACKAGE_NODEJS=y .config
-          grep -Fx BR2_PACKAGE_HOST_LINUX_HEADERS_CUSTOM_6_12=y .config
           sed -i 's/"Buildroot"/"AUIN OS"/; s/set timeout="5"/set timeout="0"/; s/console=tty1/console=tty1 quiet loglevel=0/' board/pc/grub-efi.cfg
           cat >> board/pc/linux.config <<'EOF'
           CONFIG_BLK_DEV_NVME=y
