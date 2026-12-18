@@ -69,6 +69,33 @@ wifi_setup() {
     connmanctl || true
 }
 
+models() {
+    while :; do
+        clear_screen
+        printf '\033[33mAUIN\033[0m  /  Models\n\n'
+        printf 'Models are stored on an ext4 volume labeled AUINMODELS.\n\n'
+        printf '  1  Download a model\n  2  List installed models\n  3  Chat on this PC\n  0  Back\n\n'
+        printf 'Choose an action: '
+        IFS= read -r action
+        case "$action" in
+            1|3)
+                printf 'Ollama model [qwen3:0.6b]: '
+                IFS= read -r name
+                if [ "$action" = 1 ]; then
+                    /usr/bin/auin-model download "${name:-qwen3:0.6b}" || printf '\nDownload did not finish.\n'
+                else
+                    /usr/bin/auin-model chat "${name:-qwen3:0.6b}" || printf '\nChat could not start.\n'
+                fi
+                ;;
+            2) /usr/bin/auin-model list || true ;;
+            0) return 0 ;;
+            *) continue ;;
+        esac
+        printf '\nPress any key to return.'
+        wait_key
+    done
+}
+
 activation() {
     while :; do
         clear_screen
@@ -111,7 +138,7 @@ while :; do
     while :; do
         clear_screen
         printf '\033[33mAUIN\033[0m  /  Device controls\n\n'
-        printf '  1  Hardware\n  2  Network\n  3  Shut down\n  4  Change device name\n  5  Network setup\n  6  Restart\n  7  Website activation\n  0  Hide console\n\n'
+        printf '  1  Hardware\n  2  Network\n  3  Shut down\n  4  Change device name\n  5  Network setup\n  6  Restart\n  7  Website activation\n  8  Models\n  0  Hide console\n\n'
         printf 'Choose a number, then press Enter. '
         IFS= read -r choice
         case "$choice" in
@@ -126,6 +153,7 @@ while :; do
             5) wifi_setup ;;
             6) reboot ;;
             7) activation ;;
+            8) models ;;
             0) break ;;
         esac
     done

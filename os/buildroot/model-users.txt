@@ -1,0 +1,1 @@
+auin-model -1 auin-model -1 * /var/lib/auin-model-store/home /bin/sh - AUIN model service

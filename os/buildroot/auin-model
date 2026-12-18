@@ -1,0 +1,89 @@
+#!/bin/sh
+set -eu
+data=/var/lib/auin-model-store
+engine="$data/engine/bin/ollama"
+export OLLAMA_HOST=127.0.0.1:11434
+export OLLAMA_MODELS="$data/models"
+export HOME="$data/home"
+
+storage() {
+    mkdir -p "$data"
+    if ! grep -q " $data " /proc/mounts; then
+        [ -b /dev/disk/by-label/AUINMODELS ] || {
+            printf '%s\n' 'Attach an ext4 volume labeled AUINMODELS to store the engine and models.'
+            return 1
+        }
+        mount -t ext4 -o rw,nosuid,nodev /dev/disk/by-label/AUINMODELS "$data" || return 1
+    fi
+    chown root:root "$data"
+    chmod 755 "$data"
+    [ ! -L "$data/engine" ] && [ ! -L "$data/models" ] && [ ! -L "$data/home" ] || return 1
+    mkdir -p "$data/models" "$data/home"
+    chown auin-model:auin-model "$data/models" "$data/home"
+}
+
+provision() {
+    [ ! -e "$data/engine" ] || { printf '%s\n' 'The engine directory is incomplete.'; return 1; }
+    available=$(df -Pk "$data" | awk 'END { print $4 }')
+    [ "$available" -ge 8388608 ] || {
+        printf '%s\n' 'The model volume needs at least 8 GiB free for the engine and a starter model.'
+        return 1
+    }
+    stage=$(mktemp -d "$data/.engine.XXXXXXXX")
+    trap 'rm -rf -- "$stage"' EXIT
+    mkdir "$stage/tree"
+    printf '%s\n' 'Downloading the Ollama engine…'
+    curl --proto '=https' --proto-redir '=https' -fL --retry 3 --connect-timeout 15 \
+        --max-time 2700 --progress-bar \
+        https://github.com/ollama/ollama/releases/download/v0.40.23/ollama-linux-amd64.tar.zst \
+        -o "$stage/engine.tar.zst"
+    printf '%s  %s\n' fbf188459b018a528cfac8b6b0c084bf090999a4d68e7508d74cc714b30b5963 \
+        "$stage/engine.tar.zst" | sha256sum -c -
+    tar --extract --zstd --no-same-owner --no-same-permissions \
+        --file "$stage/engine.tar.zst" --directory "$stage/tree"
+    [ -x "$stage/tree/bin/ollama" ]
+    mv "$stage/tree" "$data/engine"
+}
+
+start_engine() {
+    if curl -fsS --max-time 2 "http://$OLLAMA_HOST/api/version" >/dev/null 2>&1; then return 0; fi
+    start-stop-daemon -S -b -m -p /run/auin-model.pid -c auin-model:auin-model -x "$engine" -- serve
+    for attempt in 1 2 3 4 5 6 7 8 9 10; do
+        if curl -fsS --max-time 2 "http://$OLLAMA_HOST/api/version" >/dev/null 2>&1; then return 0; fi
+        sleep 1
+    done
+    printf '%s\n' 'Ollama did not start. Check the model volume and try again.'
+    return 1
+}
+
+case "${1:-}" in
+    start)
+        [ -b /dev/disk/by-label/AUINMODELS ] || exit 0
+        storage
+        [ ! -x "$engine" ] || start_engine
+        ;;
+    download)
+        model=${2:-qwen3:0.6b}
+        printf '%s\n' "$model" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._/:-]{0,149}$' || exit 1
+        storage
+        [ -x "$engine" ] || provision
+        start_engine
+        su -s /bin/sh -c "$engine pull $model" auin-model
+        ;;
+    list)
+        storage
+        [ -x "$engine" ] || { printf '%s\n' 'Download a model to install Ollama first.'; exit 1; }
+        start_engine
+        su -s /bin/sh -c "$engine list" auin-model
+        ;;
+    chat)
+        model=${2:-qwen3:0.6b}
+        printf '%s\n' "$model" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._/:-]{0,149}$' || exit 1
+        storage
+        [ -x "$engine" ] || { printf '%s\n' 'Download a model first.'; exit 1; }
+        start_engine
+        su -s /bin/sh -c "$engine run $model" auin-model
+        ;;
+    stop) start-stop-daemon -K -p /run/auin-model.pid ;;
+    *) exit 2 ;;
+esac

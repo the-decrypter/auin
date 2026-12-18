@@ -57,7 +57,11 @@ jobs:
             BR2_PACKAGE_LINUX_FIRMWARE_RTL_RTW88=y \
             BR2_PACKAGE_LINUX_FIRMWARE_RTL_RTW89=y \
             BR2_PACKAGE_LINUX_FIRMWARE_RTL_815X=y >> .config
+          printf '%s\n' BR2_PACKAGE_LIBCURL=y BR2_PACKAGE_LIBCURL_CURL=y BR2_PACKAGE_LIBCURL_OPENSSL=y \
+            BR2_PACKAGE_CA_CERTIFICATES=y BR2_PACKAGE_TAR=y BR2_PACKAGE_ZSTD=y \
+            "BR2_ROOTFS_USERS_TABLES=\"$GITHUB_WORKSPACE/os/buildroot/model-users.txt\"" >> .config
           make olddefconfig
+          grep -Fx BR2_PACKAGE_LIBCURL_CURL=y .config
           grep -Fx BR2_TOOLCHAIN_EXTERNAL_BOOTLIN_X86_64_GLIBC_STABLE=y .config
           sed -i 's/"Buildroot"/"AUIN OS"/; s/set timeout="5"/set timeout="0"/; s/console=tty1/console=tty1 quiet loglevel=0/' board/pc/grub-efi.cfg
           cat >> board/pc/linux.config <<'EOF'
@@ -114,6 +118,8 @@ jobs:
           cat >> board/pc/post-build.sh <<'EOF'
           install -Dm644 "$AUIN_QR" "$TARGET_DIR/usr/lib/auin/qrcode.cjs"
           install -Dm644 "$AUIN_ROOT/os/buildroot/auin-pair-screen.mjs" "$TARGET_DIR/usr/lib/auin/pair-screen.mjs"
+          install -Dm755 "$AUIN_ROOT/os/buildroot/auin-model" "$TARGET_DIR/usr/bin/auin-model"
+          install -Dm755 "$AUIN_ROOT/os/buildroot/S91auin-model" "$TARGET_DIR/etc/init.d/S91auin-model"
           install -Dm755 "$AUIN_NODE" "$TARGET_DIR/usr/bin/node"
           install -Dm755 "$AUIN_CONSOLE" "$TARGET_DIR/usr/bin/auin-console"
           install -Dm755 "$AUIN_INSTALLER" "$TARGET_DIR/usr/bin/auin-install"
