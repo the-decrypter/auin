@@ -84,7 +84,7 @@ def type_text(monitor, text):
 with tempfile.TemporaryDirectory(prefix="auin-") as temp:
     work = pathlib.Path(temp)
     target = work / "target.qcow2"
-    subprocess.run(["qemu-img", "create", "-f", "qcow2", str(target), "8G"], check=True)
+    subprocess.run(["qemu-img", "create", "-f", "qcow2", str(target), "16G"], check=True)
     disk = f"file={target},if=virtio,format=qcow2"
     with boot(work, "install", [f"file={IMAGE},if=virtio,format=raw,snapshot=on", disk]) as (vm, control, log):
         wait_marker(vm, log, "AUIN_INSTALL_SELECT")

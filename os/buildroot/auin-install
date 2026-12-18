@@ -9,7 +9,8 @@ eligible() {
     case "$disk" in vda|vdb|vdc|sd[a-z]|nvme[0-9]n[0-9]|mmcblk[0-9]) ;; *) return 1 ;; esac
     base=/sys/block/$disk
     [ -b "/dev/$disk" ] && [ "$(cat "$base/ro")" = 0 ] || return 1
-    [ "$(( $(cat "$base/size") * 512 ))" -ge "$payload_size" ] || return 1
+    [ "$(cat "$base/queue/logical_block_size")" = 512 ] || return 1
+    [ "$(cat "$base/size")" -ge 25165824 ] || return 1
     for entry in "$base" "$base"/*; do
         [ -f "$entry/dev" ] || continue
         id=$(cat "$entry/dev")
@@ -20,7 +21,7 @@ eligible() {
 }
 
 printf '\033[2J\033[H\033[33mAUIN\033[0m  /  Install system\n\n'
-printf 'Choose the drive that will run AUIN. Installation erases that drive.\n\n'
+printf 'Choose the drive that will run AUIN. Installation erases that drive and creates model storage.\nMinimum 12 GiB.\n\n'
 for entry in /sys/block/*; do
     disk=${entry##*/}
     if eligible "$disk"; then
@@ -46,6 +47,17 @@ expected=$(cat /usr/share/auin/system.img.sha256)
 expected=${expected%% *}
 actual=$(head -c "$payload_size" "$destination" | sha256sum)
 [ "${actual%% *}" = "$expected" ] || { printf 'Verification failed. Keep the installer attached.\n'; exit 1; }
+printf 'Creating the AUIN model volume…\n'
+sgdisk --move-second-header --new=3:0:0 --typecode=3:8300 --change-name=3:AUINMODELS "$destination"
+blockdev --rereadpt "$destination" || true
+case "$disk" in *[0-9]) partition=${disk}p3 ;; *) partition=${disk}3 ;; esac
+attempt=0
+until [ -b "/dev/$partition" ] && [ "$(cat "/sys/block/$disk/$partition/partition" 2>/dev/null)" = 3 ]; do
+    attempt=$((attempt + 1))
+    [ "$attempt" -lt 15 ] || { printf '%s\n' 'The kernel did not recognize the new model partition.'; exit 1; }
+    sleep 1
+done
+mke2fs -q -t ext4 -F -L AUINMODELS "/dev/$partition"
 sync
 printf '\nAUIN installed. Remove the setup media before starting the PC again.\n'
 printf 'Press Enter to shut down. '
