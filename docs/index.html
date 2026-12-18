@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="description" content="Run AI models on an older PC or on a computer you pair with.">
+<meta name="description" content="Use AI in your browser with an activated AUIN device.">
 <title>AUIN · AI Utility and Inference Network</title>
 <link rel="stylesheet" href="site.css">
 </head>
 <body>
 <header>
   <a class="wordmark" href="./" aria-label="AUIN home">AUIN</a>
-  <nav aria-label="Project"><a href="/activate">Activate a device</a><a href="online.html">Open online chat</a>
+  <nav aria-label="Project"><a href="/activate">Activate a device</a><a href="/activate?view=chat">AI chat</a>
     <a href="https://github.com/the-decrypter/auin#readme">Setup guide</a>
     <a href="https://github.com/the-decrypter/auin">GitHub</a>
   </nav>
@@ -18,7 +18,7 @@
 <main>
   <div class="opening">
     <h1>Run AI on the hardware you have.</h1>
-    <p>Start with a small model on an older PC, or pair it with a faster computer and run the model there.</p>
+    <div><p>Sign in to chat with an activated AUIN PC from your browser. When a device is online, choose one of its available models.</p><p><a class="download" href="/activate?view=chat">Open AI chat</a></p></div>
   </div>
 
   <section class="install" aria-labelledby="install-title">
@@ -29,16 +29,16 @@
     </div>
     <div class="install-row">
       <div><h3>Drive installer</h3><p>Install to an SSD for regular use. Live USB mode is for hardware checks.</p></div>
-      <a href="https://github.com/the-decrypter/auin/releases">Find installer downloads</a>
+      <a href="https://github.com/the-decrypter/auin/releases/latest/download/AUIN-ISO-Downloader.exe">Download Windows USB setup</a>
     </div>
   </section>
 
   <section class="network" aria-labelledby="network-title">
-    <div><h2 id="network-title">AI Network</h2><p>Share a faster computer with people you pair with. AUIN discovers workers on your home network, and the pairing code stays in your hands.</p></div>
+    <div><h2 id="network-title">AI Network</h2><p>Activate your PC once to manage it and reach its models from the website. Public model access is still in development.</p></div>
     <dl class="routes">
       <div><dt>This computer</dt><dd>Small models run locally</dd></div>
-      <div><dt>Paired computer</dt><dd>Heavier models run on the worker</dd></div>
-      <div><dt>Public membership</dt><dd><a href="https://github.com/the-decrypter/auin/tree/main/chain">Registry setup</a></dd></div>
+      <div><dt>Activated device</dt><dd><a href="/activate">Connect or manage a PC</a></dd></div>
+      <div><dt>Private network</dt><dd><a href="online.html">Connect manually</a></dd></div>
     </dl>
   </section>
 </main>
