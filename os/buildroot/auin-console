@@ -60,12 +60,34 @@ change_name() {
     fi
 }
 
+activation() {
+    while :; do
+        clear_screen
+        printf '\033[33mAUIN\033[0m  /  Website activation\n\n'
+        printf 'Open https://www.skinteractive.online/activate on your phone or PC.\n'
+        if [ -r /var/lib/auin/cloud-status.json ]; then
+            /usr/bin/node -e '
+                const fs = require("node:fs");
+                const status = JSON.parse(fs.readFileSync("/var/lib/auin/cloud-status.json", "utf8"));
+                if (status.code) console.log("\nActivation code  " + status.code);
+                console.log("\n" + status.message);
+            ' 2>/dev/null || printf '\nWaiting for the device status.\n'
+        else
+            printf '\nWaiting for the network and activation service.\n'
+        fi
+        printf '\nPress Enter to refresh or type back to leave: '
+        IFS= read -r reply
+        [ -z "$reply" ] || return 0
+    done
+}
+
 if [ ! -e /etc/auin-configured ]; then
     clear_screen
     printf '\033[33mAUIN\033[0m  /  First start\n\n'
     printf 'Ethernet connects automatically. Name this device to finish local setup.\n'
     change_name
     touch /etc/auin-configured
+    activation
 fi
 
 
@@ -77,7 +99,7 @@ while :; do
     while :; do
         clear_screen
         printf '\033[33mAUIN\033[0m  /  Device controls\n\n'
-        printf '  1  Hardware\n  2  Network\n  3  Shut down\n  4  Change device name\n  5  Network setup\n  6  Restart\n  0  Hide console\n\n'
+        printf '  1  Hardware\n  2  Network\n  3  Shut down\n  4  Change device name\n  5  Network setup\n  6  Restart\n  7  Website activation\n  0  Hide console\n\n'
         printf 'Choose a number, then press Enter. '
         IFS= read -r choice
         case "$choice" in
@@ -91,6 +113,7 @@ while :; do
             4) change_name ;;
             5) clear_screen; connmanctl || true ;;
             6) reboot ;;
+            7) activation ;;
             0) break ;;
         esac
     done

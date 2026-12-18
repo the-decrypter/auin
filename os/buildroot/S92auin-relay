@@ -1,0 +1,16 @@
+#!/bin/sh
+case "$1" in
+    start)
+        [ ! -r /usr/share/auin/system.img ] || exit 0
+        mkdir -p /var/lib/auin
+        chmod 700 /var/lib/auin
+        start-stop-daemon -S -b -m -p /run/auin-relay.pid -x /usr/bin/auin-relay-start
+        ;;
+    stop)
+        start-stop-daemon -K -p /run/auin-relay.pid
+        ;;
+    restart)
+        "$0" stop
+        "$0" start
+        ;;
+esac

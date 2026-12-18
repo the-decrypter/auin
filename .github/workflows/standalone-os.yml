@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - os/buildroot/**
+      - relay-worker.mjs
       - .github/workflows/standalone-os.yml
 
 permissions:
@@ -30,11 +31,14 @@ jobs:
             -e 's/^BR2_TARGET_GENERIC_GETTY=y$/# BR2_TARGET_GENERIC_GETTY is not set/' \
             -e 's/^BR2_TARGET_GENERIC_HOSTNAME=.*/BR2_TARGET_GENERIC_HOSTNAME="auin"/' \
             -e 's/^BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE=.*/BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE="6.12.122"/' \
-            -e 's/^BR2_TARGET_ROOTFS_EXT2_SIZE=.*/BR2_TARGET_ROOTFS_EXT2_SIZE="256M"/' \
+            -e 's/^BR2_TARGET_ROOTFS_EXT2_SIZE=.*/BR2_TARGET_ROOTFS_EXT2_SIZE="512M"/' \
             .config
           sed -i -e '/^BR2_PACKAGE_HOST_LINUX_HEADERS_CUSTOM_6_1=y$/d' \
             -e 's/^# BR2_PACKAGE_HOST_LINUX_HEADERS_CUSTOM_6_12 is not set$/BR2_PACKAGE_HOST_LINUX_HEADERS_CUSTOM_6_12=y/' .config
+          sed -i '/^# BR2_INSTALL_LIBSTDCPP is not set$/d; /^# BR2_PACKAGE_NODEJS is not set$/d' .config
+          printf '%s\n' BR2_INSTALL_LIBSTDCPP=y BR2_PACKAGE_NODEJS=y >> .config
           make olddefconfig
+          grep -Fx BR2_PACKAGE_NODEJS=y .config
           grep -Fx BR2_PACKAGE_HOST_LINUX_HEADERS_CUSTOM_6_12=y .config
           sed -i 's/"Buildroot"/"AUIN OS"/; s/set timeout="5"/set timeout="0"/; s/console=tty1/console=tty1 quiet loglevel=0/' board/pc/grub-efi.cfg
           cat >> board/pc/linux.config <<'EOF'
@@ -56,17 +60,21 @@ jobs:
           VERSION_ID="0"
           OS_RELEASE
           EOF
+          export AUIN_ROOT="$GITHUB_WORKSPACE"
           export AUIN_CONSOLE="$GITHUB_WORKSPACE/os/buildroot/auin-console"
           export AUIN_INSTALLER="$GITHUB_WORKSPACE/os/buildroot/auin-install"
           cat >> board/pc/post-build.sh <<'EOF'
           install -Dm755 "$AUIN_CONSOLE" "$TARGET_DIR/usr/bin/auin-console"
           install -Dm755 "$AUIN_INSTALLER" "$TARGET_DIR/usr/bin/auin-install"
+          install -Dm755 "$AUIN_ROOT/os/buildroot/auin-relay-start" "$TARGET_DIR/usr/bin/auin-relay-start"
+          install -Dm755 "$AUIN_ROOT/os/buildroot/S92auin-relay" "$TARGET_DIR/etc/init.d/S92auin-relay"
+          install -Dm644 "$AUIN_ROOT/relay-worker.mjs" "$TARGET_DIR/usr/lib/auin/relay-worker.mjs"
           EOF
           make -j"$(nproc)"
           install -Dm644 output/images/disk.img output/target/usr/share/auin/system.img
           sha256sum output/images/disk.img > output/target/usr/share/auin/system.img.sha256
           stat -c %s output/images/disk.img > output/target/usr/share/auin/system.img.size
-          sed -i 's/^BR2_TARGET_ROOTFS_EXT2_SIZE=.*/BR2_TARGET_ROOTFS_EXT2_SIZE="640M"/' .config
+          sed -i 's/^BR2_TARGET_ROOTFS_EXT2_SIZE=.*/BR2_TARGET_ROOTFS_EXT2_SIZE="1152M"/' .config
           make olddefconfig
           make -j"$(nproc)"
       - name: Boot the raw image in a UEFI VM

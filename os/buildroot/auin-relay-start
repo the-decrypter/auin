@@ -1,0 +1,5 @@
+#!/bin/sh
+# Wait for the locally chosen device name before registering the device.
+while [ ! -f /etc/auin-configured ]; do sleep 2; done
+export AUIN_DATA_DIR=/var/lib/auin
+exec /usr/bin/node /usr/lib/auin/relay-worker.mjs
