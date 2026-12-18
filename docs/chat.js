@@ -1,4 +1,4 @@
-const catalog = [["Alibaba","qwen3:0.6b","qwen3:1.7b","qwen3:4b","qwen3:8b","qwen3:14b","qwen3.5:4b","qwen3.5:9b","qwen2.5-coder:1.5b","qwen2.5-coder:7b"],["Google","gemma3:270m","gemma3:1b","gemma3:4b","gemma3:12b","gemma3:27b"],["Meta","llama3.2:1b","llama3.2:3b","llama3.1:8b"],["Mistral AI","mistral:7b","mistral-nemo:12b","ministral-3:3b","ministral-3:8b"],["DeepSeek","deepseek-r1:1.5b","deepseek-r1:7b","deepseek-r1:8b","deepseek-r1:14b"],["Microsoft","phi4-mini:3.8b","phi4:14b"],["IBM","granite3.3:2b","granite3.3:8b"],["Hugging Face","smollm2:135m","smollm2:360m","smollm2:1.7b"]];
+import { catalog, guestDownloadable } from './model-catalog.mjs';
 const el = id => document.getElementById(id);
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const status = value => { el('status').textContent = value; };
@@ -6,8 +6,11 @@ let ready = [];
 let downloads = false;
 let busy = false;
 let history = [];
+let transcript = [];
+let operation = null;
 let refreshId = 0;
 
+if (location.hash === '#library') el('model-library').open = true;
 if (location.hash === '#preferences') el('preferences').open = true;
 try {
   const saved = localStorage.getItem('auin-chat-language');
@@ -34,12 +37,24 @@ async function exchange(action, data = {}, token) {
   if (!response.ok) throw new Error(reply.error || 'The chat service could not respond.');
   return reply;
 }
+function persistTranscript() {
+  try {
+    if (el('save-chat').checked) localStorage.setItem('auin-saved-chat', JSON.stringify({ history, transcript: transcript.slice(-80) }));
+    else localStorage.removeItem('auin-saved-chat');
+  } catch {}
+}
 function availability() {
   const item = el('catalog').value;
   const installed = ready.includes(item);
   el('model-status').textContent = !item ? 'Choose a model to see its status.' : installed ? 'Ready on a public host.' :
     downloads ? 'A host is accepting model download requests.' : 'No host is accepting download requests.';
-  el('download').disabled = !item || installed || !downloads || busy;
+  el('download').disabled = !item || installed || !downloads || busy || !guestDownloadable(item);
+  el('compare').disabled = ready.length < 2 || busy;
+  el('second-model').disabled = !el('compare').checked || busy || ready.length < 2;
+  el('stop-waiting').hidden = !busy;
+  el('export-chat').disabled = !transcript.length;
+  if (item && !installed && !guestDownloadable(item))
+    el('model-status').textContent = 'An owner can install this larger model from Device settings.';
   el('send').disabled = !el('model').value || busy;
   el('reset').disabled = busy;
 }
@@ -69,25 +84,39 @@ async function refresh(announce = true) {
     el('model').replaceChildren(...ready.map(model => new Option(model, model)));
     if (ready.includes(selected)) el('model').value = selected;
     el('model').disabled = !ready.length;
+    const second = el('second-model').value;
+    el('second-model').replaceChildren(...ready.map(model => new Option(model, model)));
+    if (ready.includes(second)) el('second-model').value = second;
+    else if (ready.length > 1) el('second-model').selectedIndex = 1;
     renderCatalog();
     if (announce && !busy) status(ready.length ? 'Choose a model and send a message.' : 'No public models are online right now.');
   } catch (error) { if (announce && !busy) status(error.message); }
 }
-function append(label, value) {
+function append(label, value, remember = true) {
   const row = document.createElement('article');
   const title = document.createElement('h2');
   const content = document.createElement('p');
   title.textContent = label;
   content.textContent = value;
-  row.append(title, content);
+  const copy = document.createElement('button');
+  copy.type = 'button';
+  copy.textContent = 'Copy';
+  copy.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(value); copy.textContent = 'Copied'; }
+    catch { status('Clipboard unavailable. Select the text to copy.'); }
+  });
+  row.append(title, copy, content);
   el('transcript').append(row);
-  row.scrollIntoView({ block: 'nearest' });
+  if (remember) { transcript.push({ label, value }); persistTranscript(); row.scrollIntoView({ block: 'nearest' }); }
+  availability();
 }
-async function waitForJob(queued, seconds) {
+async function waitForJob(queued, seconds, signal) {
   if (!queued.job) throw new Error('No host is available for this request right now.');
   for (let elapsed = 0; elapsed < seconds; elapsed += 5) {
     await pause(5000);
+    signal?.throwIfAborted();
     const result = await exchange('guest_result', { job: queued.job }, queued.guestToken);
+    signal?.throwIfAborted();
     if (result.unknown) throw new Error('The request expired or the host stopped sharing.');
     if (result.answer) {
       if (result.answer.error) throw new Error(result.answer.error);
@@ -96,12 +125,36 @@ async function waitForJob(queued, seconds) {
   }
   throw new Error('The host did not respond in time.');
 }
+el('compare').addEventListener('change', availability);
+el('stop-waiting').addEventListener('click', () => operation?.abort());
+el('save-chat').addEventListener('change', persistTranscript);
+el('export-chat').addEventListener('click', () => {
+  const blob = new Blob([transcript.map(({ label, value }) => label + '\n' + value).join('\n\n')], { type: 'text/plain' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'auin-conversation.txt';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+try {
+  const saved = JSON.parse(localStorage.getItem('auin-saved-chat'));
+  if (Array.isArray(saved?.history) && Array.isArray(saved.transcript)) {
+    el('save-chat').checked = true;
+    history = saved.history.slice(-6);
+    transcript = saved.transcript.slice(-80);
+    for (const { label, value } of transcript) append(label, value, false);
+  }
+} catch {}
 el('refresh').addEventListener('click', () => refresh());
 el('catalog').addEventListener('change', availability);
 el('search').addEventListener('input', renderCatalog);
 el('model').addEventListener('change', availability);
 el('reset').addEventListener('click', () => {
   history = [];
+  transcript = [];
+  persistTranscript();
+  availability();
   el('transcript').replaceChildren();
   el('prompt').value = '';
   el('prompt').focus();
@@ -109,38 +162,54 @@ el('reset').addEventListener('click', () => {
 el('download').addEventListener('click', async () => {
   if (busy || !downloads) return;
   const model = el('catalog').value;
-  if (!model || ready.includes(model)) return;
+  if (!model || ready.includes(model) || !guestDownloadable(model)) return;
+  operation = new AbortController();
   busy = true;
   availability();
   status('Requesting ' + model + ' from an opted-in host…');
   try {
     const queued = await exchange('guest_pull', { model });
     if (queued.job) status('The host is downloading ' + model + '. This can take several minutes.');
-    const result = await waitForJob(queued, 2100);
+    const result = await waitForJob(queued, 2100, operation.signal);
     status(result);
     await refresh(false);
-  } catch (error) { status(error.message); }
-  finally { busy = false; availability(); }
+  } catch (error) { status(error.name === 'AbortError' ? 'Stopped waiting. The host may still finish downloading.' : error.message); }
+  finally { operation = null; busy = false; availability(); }
 });
 el('chat').addEventListener('submit', async event => {
   event.preventDefault();
   const prompt = el('prompt').value.trim(), model = el('model').value;
   if (!prompt || !model || busy) return;
+  const second = el('compare').checked && ready.length > 1 ? el('second-model').value : null;
+  if (second === model) { status('Choose a different comparison model.'); return; }
+  const models = second ? [model, second] : [model];
+  operation = new AbortController();
+  const signal = operation.signal;
   busy = true;
   availability();
-  status('Waiting for ' + model + '…');
+  status(second ? 'Sending the prompt to both models…' : 'Waiting for ' + model + '…');
+  append('You', prompt);
+  el('prompt').value = '';
   try {
-    const queued = await exchange('guest_enqueue', { model, prompt, language: el('language').value, history: history.slice(-6) });
-    if (queued.job) {
-      append('You', prompt);
-      el('prompt').value = '';
+    const results = await Promise.allSettled(models.map(async name => {
+      const queued = await exchange('guest_enqueue', { model: name, prompt, language: el('language').value, history: second ? [] : history.slice(-6) });
+      signal.throwIfAborted();
+      if (!queued.job) throw new Error(name + ' has no free public host.');
+      const answer = await waitForJob(queued, 300, signal);
+      append(name, answer);
+      return answer;
+    }));
+    signal.throwIfAborted();
+    if (!second && results[0].status === 'fulfilled') {
+      history = [...history, { role: 'user', content: prompt }, { role: 'assistant', content: results[0].value.slice(0, 3000) }].slice(-6);
+      persistTranscript();
     }
-    const answer = await waitForJob(queued, 300);
-    append(model, answer);
-    history = [...history, { role: 'user', content: prompt }, { role: 'assistant', content: answer.slice(0, 3000) }].slice(-6);
-    status('Reply received.');
-  } catch (error) { status(error.message); }
-  finally { busy = false; availability(); }
+    const failures = results.filter(result => result.status === 'rejected');
+    status(failures.length ? failures.map(result => result.reason.message).join(' ') : 'Reply received.');
+  } catch (error) {
+    status(error.name === 'AbortError' ? 'Stopped waiting. Hosts may still finish their current replies.' : error.message);
+  }
+  finally { operation = null; busy = false; availability(); }
 });
 renderCatalog();
 refresh();

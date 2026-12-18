@@ -1,4 +1,5 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { catalog as groupedModels, guestDownloadable } from '../model-catalog.mjs';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const token = /^[A-Za-z0-9_-]{43}$/;
@@ -7,7 +8,7 @@ const model = /^[A-Za-z0-9_./:-]{1,150}$/;
 const deviceActions = new Set(['begin', 'poll', 'complete']);
 const ownerActions = new Set(['activate', 'list', 'enqueue', 'result', 'toggle', 'remove', 'sharing', 'model_pull', 'public_pulls']);
 const guestActions = new Set(['guest_models', 'guest_enqueue', 'guest_result', 'guest_catalog', 'guest_pull']);
-const catalog = new Set(["qwen3:0.6b","qwen3:1.7b","qwen3:4b","qwen3:8b","qwen3:14b","qwen3.5:4b","qwen3.5:9b","qwen2.5-coder:1.5b","qwen2.5-coder:7b","gemma3:270m","gemma3:1b","gemma3:4b","gemma3:12b","gemma3:27b","llama3.2:1b","llama3.2:3b","llama3.1:8b","mistral:7b","mistral-nemo:12b","ministral-3:3b","ministral-3:8b","deepseek-r1:1.5b","deepseek-r1:7b","deepseek-r1:8b","deepseek-r1:14b","phi4-mini:3.8b","phi4:14b","granite3.3:2b","granite3.3:8b","smollm2:135m","smollm2:360m","smollm2:1.7b"]);
+const catalog = new Set(groupedModels.flatMap(([, ...models]) => models));
 const languages = new Map(Object.entries({ en: 'English', de: 'German', es: 'Spanish', fr: 'French', pt: 'Portuguese', it: 'Italian', zh: 'Chinese', ja: 'Japanese', ko: 'Korean' }));
 const digest = value => createHash('sha256').update(value).digest('hex');
 
@@ -18,7 +19,7 @@ function validate(action, data) {
   if (action === 'complete') return uuid.test(data.job) && data.answer && typeof data.answer.text === 'string' && data.answer.text.length <= 24000 &&
     (data.answer.error === undefined || typeof data.answer.error === 'string' && data.answer.error.length <= 200);
   if (action === 'list' || (action === 'guest_models' || action === 'guest_catalog')) return true;
-  if (action === 'guest_pull') return catalog.has(data.model);
+  if (action === 'guest_pull') return catalog.has(data.model) && guestDownloadable(data.model);
   if (action === 'guest_result') return uuid.test(data.job);
   if (action === 'guest_enqueue') {
     return typeof data.model === 'string' && model.test(data.model) &&
