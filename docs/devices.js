@@ -1,4 +1,10 @@
 const el = id => document.getElementById(id);
+const scannedCode = new URLSearchParams(location.hash.slice(1)).get('code');
+const hasScannedCode = /^[A-Za-z0-9_-]{22}$/.test(scannedCode ?? '');
+if (scannedCode !== null) {
+  window.history.replaceState(null, '', location.pathname + location.search);
+}
+if (hasScannedCode) el('activation-code').value = scannedCode;
 const chatView = new URLSearchParams(location.search).get('view') === 'chat';
 if (chatView) {
   document.title = 'AI chat · AUIN';
@@ -107,7 +113,7 @@ function showAccount() {
   el('account').hidden = !!token;
   el('manage').hidden = !token;
   if (token) showDevices().catch(error => status(error.message));
-  else status(chatView ? 'Sign in to chat with an activated device.' : 'Sign in or create an account to activate your device.');
+  else status(hasScannedCode ? 'Code scanned. Sign in, then choose Activate device.' : chatView ? 'Sign in to chat with an activated device.' : 'Sign in or create an account to activate your device.');
 }
 
 el('account').addEventListener('submit', async event => {
@@ -127,7 +133,7 @@ el('activate').addEventListener('submit', async event => {
   event.preventDefault();
   try {
     const reply = await exchange('activate', { code: el('activation-code').value.trim() });
-    if (!reply.activated) throw new Error('That code expired or has already been used.');
+    if (!reply.activated) throw new Error('That code has expired or was already used. Refresh the activation screen on AUIN and scan the current code.');
     el('activation-code').value = '';
     activateNotice = 'Device activated. Waiting for it to check in.';
     await showDevices();
