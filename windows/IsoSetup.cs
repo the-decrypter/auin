@@ -15,6 +15,8 @@ using System.Windows.Forms;
 internal sealed class IsoSetup : Form
 {
     private const string Image = "AUIN-boot-install-amd64.iso";
+    private const string StandaloneImage = "AUIN-Standalone-Setup.img";
+    private const string SetupAsset = "AUIN-ISO-Downloader.exe";
     private const string Auin = "the-decrypter/auin";
     private static readonly Color Ink = Color.FromArgb(23, 25, 22);
     private static readonly Color Paper = Color.FromArgb(236, 232, 219);
@@ -22,6 +24,10 @@ internal sealed class IsoSetup : Form
     private static readonly HttpClient Web = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
     private readonly Label status = new Label();
     private readonly ProgressBar meter = new ProgressBar();
+    private readonly Button browse = new Button();
+    private readonly LinkLabel update = new LinkLabel();
+    private Release updateRelease;
+    private Asset updateAsset;
     private readonly Button download = new Button();
     private readonly Button flash = new Button();
     private readonly Button cancel = new Button();
@@ -62,7 +68,7 @@ internal sealed class IsoSetup : Form
         Font = new Font("Segoe UI", 10);
         BackColor = Ink;
         ForeColor = Paper;
-        ClientSize = new Size(630, 375);
+        ClientSize = new Size(630, 408);
         FormBorderStyle = FormBorderStyle.FixedSingle;
         MaximizeBox = false;
 
@@ -70,19 +76,30 @@ internal sealed class IsoSetup : Form
         mark.SetBounds(28, 21, 39, 38);
         var product = new Label { Text = "AUIN OS", ForeColor = Signal, AutoSize = true, Location = new Point(75, 31) };
         var heading = new Label { Text = "Make an AUIN USB", AutoSize = true, Font = new Font("Georgia", 28), Location = new Point(27, 58) };
-        var instructions = new Label { Text = "Download the system image, then write it to a USB drive." };
+        var instructions = new Label { Text = "Download a release or open a verified AUIN image from this PC." };
         instructions.SetBounds(32, 125, 566, 32);
         status.SetBounds(32, 190, 566, 54);
         status.Text = "Ready to download";
         meter.SetBounds(32, 252, 566, 12);
-        AddButton(download, "Download ISO", 32, true);
-        AddButton(flash, "Write USB", 211, false);
-        AddButton(cancel, "Cancel", 390, false);
+        AddButton(download, "Download image", 32, true);
+        AddButton(browse, "Open image", 166, false);
+        AddButton(flash, "Write USB", 300, false);
+        AddButton(cancel, "Cancel", 434, false);
+        update.SetBounds(32, 354, 566, 30);
+        update.LinkColor = Signal;
+        update.Text = "Check for Windows Setup updates";
         flash.Enabled = false;
         cancel.Enabled = false;
-        Controls.AddRange(new Control[] { mark, product, heading, instructions, status, meter, download, flash, cancel });
+        Controls.AddRange(new Control[] { mark, product, heading, instructions, status, meter, download, browse, flash, cancel, update });
 
         download.Click += ChooseDestination;
+        browse.Click += ChooseLocalImage;
+        update.LinkClicked += async delegate
+        {
+            if (updateAsset == null) await RunOperation(CheckSetupUpdate);
+            else await RunOperation(SaveSetupUpdate);
+        };
+        Shown += async delegate { await RunOperation(CheckSetupUpdate); };
         flash.Click += async delegate { await RunOperation(WriteUsb); };
         cancel.Click += delegate { if (operation != null) operation.Cancel(); };
         FormClosing += delegate(object sender, FormClosingEventArgs e)
@@ -96,7 +113,7 @@ internal sealed class IsoSetup : Form
     private void AddButton(Button button, string title, int left, bool primary)
     {
         button.Text = title;
-        button.SetBounds(left, 291, 164, 42);
+        button.SetBounds(left, 291, 128, 42);
         button.FlatStyle = FlatStyle.Flat;
         button.BackColor = primary ? Signal : Ink;
         button.ForeColor = primary ? Ink : Paper;
@@ -105,10 +122,136 @@ internal sealed class IsoSetup : Form
 
     private async void ChooseDestination(object sender, EventArgs e)
     {
-        using (var dialog = new SaveFileDialog { Title = "Save AUIN OS image", FileName = Image, Filter = "ISO image (*.iso)|*.iso" })
+        await RunOperation(async token =>
         {
-            if (dialog.ShowDialog(this) == DialogResult.OK)
-                await RunOperation(token => DownloadImage(dialog.FileName, token));
+            status.Text = "Looking up the latest AUIN release…";
+            var release = await Latest(Auin, token);
+            var raw = release.assets.SingleOrDefault(asset => asset.name == StandaloneImage);
+            using (var dialog = new SaveFileDialog
+            {
+                Title = raw == null ? "Save legacy AUIN installer" : "Save standalone AUIN installer",
+                FileName = raw == null ? Image : StandaloneImage,
+                Filter = raw == null ? "ISO image (*.iso)|*.iso" : "Disk image (*.img)|*.img"
+            })
+            {
+                if (dialog.ShowDialog(this) != DialogResult.OK)
+                {
+                    status.Text = "Download cancelled.";
+                    return;
+                }
+                if (raw == null) await DownloadImage(dialog.FileName, release, token);
+                else await SaveVerifiedReleaseAsset(release, raw, dialog.FileName, token);
+                if (raw != null)
+                {
+                    imagePath = dialog.FileName;
+                    imageHash = DigestFor(raw);
+                    status.Text = "Standalone image verified. Plug in your USB drive, then choose Write USB.";
+                }
+            }
+        });
+    }
+
+    private async void ChooseLocalImage(object sender, EventArgs e)
+    {
+        using (var dialog = new OpenFileDialog
+        {
+            Title = "Open AUIN system image",
+            Filter = "AUIN images (*.img;*.iso)|*.img;*.iso"
+        })
+        {
+            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+            await RunOperation(async token =>
+            {
+                string path = dialog.FileName;
+                string name = Path.GetFileName(path);
+                if (name != StandaloneImage && name != Image)
+                    throw new IOException("Select an original AUIN setup image.");
+                string checksum = File.ReadAllText(path + ".sha256");
+                var match = Regex.Match(checksum, @"\A([a-fA-F0-9]{64})[ \t]+\*?" + Regex.Escape(name) + @"\s*\z");
+                if (!match.Success) throw new IOException("The adjacent SHA-256 file does not match the image name.");
+                status.Text = "Verifying the selected image…";
+                await VerifyFile(path, match.Groups[1].Value, token);
+                imagePath = path;
+                imageHash = match.Groups[1].Value;
+                meter.Value = 100;
+                status.Text = name + " verified. Plug in your USB drive, then choose Write USB.";
+            });
+        }
+    }
+
+    private async Task CheckSetupUpdate(CancellationToken token)
+    {
+        try
+        {
+            var release = await Latest(Auin, token);
+            var asset = Find(release, SetupAsset);
+            string expected = DigestFor(asset);
+            string actual = await Task.Run(() =>
+            {
+                using (var input = File.OpenRead(Application.ExecutablePath))
+                using (var sha = SHA256.Create())
+                    return BitConverter.ToString(sha.ComputeHash(input)).Replace("-", "");
+            }, token);
+            if (String.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
+            {
+                updateAsset = null;
+                update.Text = "Windows Setup is current · " + release.tag_name;
+            }
+            else
+            {
+                updateRelease = release;
+                updateAsset = asset;
+                update.Text = "Download verified Windows Setup update · " + release.tag_name;
+            }
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception)
+        {
+            update.Text = "Windows Setup update check unavailable. Retry";
+        }
+    }
+
+    private async Task SaveSetupUpdate(CancellationToken token)
+    {
+        using (var dialog = new SaveFileDialog { Title = "Save updated Windows Setup", FileName = "AUIN-Setup-Update.exe", Filter = "Windows app (*.exe)|*.exe" })
+        {
+            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+            await SaveVerifiedReleaseAsset(updateRelease, updateAsset, dialog.FileName, token);
+            status.Text = "Update verified and saved. Close this window and open the new EXE.";
+        }
+    }
+
+    private static string DigestFor(Asset asset)
+    {
+        if (asset.digest == null || !Regex.IsMatch(asset.digest, @"\Asha256:[a-fA-F0-9]{64}\z"))
+            throw new IOException("GitHub did not provide a SHA-256 digest for " + asset.name + ".");
+        return asset.digest.Substring(7);
+    }
+
+    private async Task SaveVerifiedReleaseAsset(Release release, Asset asset, string destination, CancellationToken token)
+    {
+        if (String.Equals(Path.GetFullPath(destination), Application.ExecutablePath, StringComparison.OrdinalIgnoreCase))
+            throw new IOException("Choose a different filename for this download.");
+        string digest = DigestFor(asset);
+        string temporary = destination + "." + Guid.NewGuid().ToString("N") + ".partial";
+        long received = 0;
+        status.Text = "Downloading " + asset.name + "…";
+        try
+        {
+            await SaveAsset(Auin, release, asset, temporary, token, count =>
+            {
+                received += count;
+                meter.Value = (int)Math.Min(100, received * 100 / Math.Max(1, asset.size));
+            });
+            status.Text = "Verifying SHA-256…";
+            await VerifyFile(temporary, digest, token);
+            token.ThrowIfCancellationRequested();
+            if (File.Exists(destination)) File.Replace(temporary, destination, null);
+            else File.Move(temporary, destination);
+        }
+        finally
+        {
+            try { File.Delete(temporary); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
     }
 
@@ -116,7 +259,7 @@ internal sealed class IsoSetup : Form
     {
         if (operation != null) return;
         operation = new CancellationTokenSource();
-        download.Enabled = flash.Enabled = false;
+        download.Enabled = browse.Enabled = flash.Enabled = update.Enabled = false;
         cancel.Enabled = true;
         meter.Value = 0;
         try { await action(operation.Token); }
@@ -126,16 +269,15 @@ internal sealed class IsoSetup : Form
         {
             operation.Dispose();
             operation = null;
-            download.Enabled = true;
+            download.Enabled = browse.Enabled = update.Enabled = true;
             flash.Enabled = imagePath != null && File.Exists(imagePath);
             cancel.Enabled = false;
         }
     }
 
-    private async Task DownloadImage(string destination, CancellationToken token)
+    private async Task DownloadImage(string destination, Release release, CancellationToken token)
     {
-        status.Text = "Checking the latest GitHub release…";
-        var release = await Latest(Auin, token);
+        status.Text = "Preparing the legacy AUIN installer…";
         var parts = new[] { Find(release, Image + ".part-00"), Find(release, Image + ".part-01") };
         var manifest = Find(release, Image + ".sha256");
         long size = parts.Sum(part => part.size);
