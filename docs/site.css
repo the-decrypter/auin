@@ -61,3 +61,12 @@ footer{padding:0 0 36px;font-size:.9rem}
 .chat-main article{display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px}
 .chat-main article p{grid-column:1/-1}
 .chat-main article button{font-size:.85rem;padding:.25rem .55rem}
+
+.owner-heading,.owner-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.owner-heading{justify-content:space-between}
+.owner-device{padding:16px 0;border-bottom:1px solid var(--line)}
+.owner-device h3,.owner-device details,.owner-device details p{margin:0 0 10px}
+.owner-device details dl{display:grid;grid-template-columns:fit-content(11rem) 1fr;gap:4px 16px;margin:10px 0}
+.owner-device summary{cursor:pointer}
+.owner-device details p{overflow-wrap:anywhere}
+.owner-actions button{margin:0}

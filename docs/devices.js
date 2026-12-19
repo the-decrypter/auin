@@ -55,10 +55,16 @@ function append(label, content) {
 }
 async function showDevices() {
   const devices = await exchange('list');
+  const expanded = new Set([...el('devices').querySelectorAll('details[open]')].map(item => item.dataset.device));
+  const countReady = devices.filter(device => device.ready).length;
+  el('device-count').textContent = devices.length + (devices.length === 1 ? ' device' : ' devices') + ' · ' + countReady + ' ready';
   const options = devices.map(device => {
     const row = document.createElement('article');
-    const title = document.createElement('p');
-    title.textContent = device.name + ' · ' + (device.ready ? 'Ready' : device.enabled ? 'Offline or waiting for a model' : 'Disabled');
+    row.className = 'owner-device';
+    const title = document.createElement('h3');
+    const seen = device.lastSeen ? Date.parse(device.lastSeen) : NaN;
+    const online = Number.isFinite(seen) && Date.now() - seen <= 50000;
+    title.textContent = device.name + ' · ' + (!device.enabled ? 'Paused' : device.ready ? 'Ready' : online ? 'Online, no models' : 'Offline');
     const choose = document.createElement('button');
     choose.textContent = 'Use this device';
     choose.disabled = !device.ready || busy;
@@ -146,7 +152,56 @@ async function showDevices() {
           status(device.publicPulls ? 'New guest downloads are disabled.' : 'Guest downloads enabled for public chat.');
         } catch (error) { status(error.message); guestDownloads.disabled = false; }
       });
-      row.append(' ', toggle, ' ', sharing, ' ', guestDownloads, ' ', download, ' ', remove);
+      const rename = document.createElement('button');
+      rename.textContent = 'Rename';
+      rename.addEventListener('click', async () => {
+        const name = prompt('Device name shown on the website', device.name)?.trim();
+        if (!name || name === device.name) return;
+        try {
+          const reply = await exchange('rename', { device: device.id, name });
+          if (!reply.renamed) throw new Error('The device name could not be changed.');
+          await showDevices();
+          status('Device renamed.');
+        } catch (error) { status(error.message); }
+      });
+      const clear = document.createElement('button');
+      clear.textContent = 'Clear waiting jobs';
+      clear.disabled = !device.pendingJobs;
+      clear.addEventListener('click', async () => {
+        try {
+          const reply = await exchange('clear_pending', { device: device.id });
+          if (typeof reply.cleared !== 'number') throw new Error('The queue could not be cleared.');
+          await showDevices();
+          status('Cleared ' + reply.cleared + ' waiting jobs. Running jobs can finish.');
+        } catch (error) { status(error.message); }
+      });
+      const details = document.createElement('details');
+      details.dataset.device = device.id;
+      details.open = expanded.has(device.id);
+      const summary = document.createElement('summary');
+      summary.textContent = 'Device details and models';
+      const facts = document.createElement('dl');
+      const entries = [
+        ['Last check-in', Number.isFinite(seen) ? new Date(seen).toLocaleString() : 'No check-in'],
+        ['Public AI chat', device.publicChat ? 'Allowed' : 'Private'],
+        ['Guest downloads', device.publicPulls && device.publicChat ? 'Allowed' : 'Off'],
+        ['Jobs', (device.runningJobs || 0) + ' running · ' + (device.pendingJobs || 0) + ' waiting'],
+        ['Chat slots', String(device.chatSlots || 1)],
+        ['Free NVIDIA VRAM', device.gpuFreeMiB == null ? 'Unavailable' : (device.gpuFreeMiB / 1024).toFixed(1) + ' GiB']
+      ];
+      for (const [label, value] of entries) {
+        const dt = document.createElement('dt'), dd = document.createElement('dd');
+        dt.textContent = label;
+        dd.textContent = value;
+        facts.append(dt, dd);
+      }
+      const modelList = document.createElement('p');
+      modelList.textContent = device.models.length ? 'Reported models: ' + device.models.join(', ') : 'No models reported.';
+      details.append(summary, facts, modelList);
+      const actions = document.createElement('div');
+      actions.className = 'owner-actions';
+      actions.append(toggle, sharing, guestDownloads, download, rename, clear, remove);
+      row.append(details, actions);
     }
     return row;
   });
@@ -184,6 +239,7 @@ el('account').addEventListener('submit', async event => {
     showAccount();
   } catch (error) { status(error.message); }
 });
+el('refresh-devices').addEventListener('click', () => showDevices().catch(error => status(error.message)));
 el('signout').addEventListener('click', () => { signOut(); showAccount(); });
 el('activate').addEventListener('submit', async event => {
   event.preventDefault();

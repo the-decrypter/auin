@@ -6,7 +6,7 @@ const token = /^[A-Za-z0-9_-]{43}$/;
 const code = /^[A-Za-z0-9_-]{22}$/;
 const model = /^[A-Za-z0-9_./:-]{1,150}$/;
 const deviceActions = new Set(['begin', 'poll', 'complete']);
-const ownerActions = new Set(['activate', 'list', 'enqueue', 'result', 'toggle', 'remove', 'sharing', 'model_pull', 'public_pulls']);
+const ownerActions = new Set(['activate', 'list', 'enqueue', 'result', 'toggle', 'remove', 'sharing', 'model_pull', 'public_pulls', 'rename', 'clear_pending']);
 const guestActions = new Set(['guest_models', 'guest_enqueue', 'guest_result', 'guest_catalog', 'guest_pull']);
 const catalog = new Set(groupedModels.flatMap(([, ...models]) => models));
 const languages = new Map(Object.entries({ en: 'English', de: 'German', es: 'Spanish', fr: 'French', pt: 'Portuguese', it: 'Italian', zh: 'Chinese', ja: 'Japanese', ko: 'Korean' }));
@@ -34,7 +34,8 @@ function validate(action, data) {
           typeof entry.content === 'string' && entry.content.length <= 3000)));
   }
   if (!uuid.test(data.device)) return false;
-  if (action === 'remove') return true;
+  if (action === 'remove' || action === 'clear_pending') return true;
+  if (action === 'rename') return typeof data.name === 'string' && data.name.trim().length > 0 && data.name.length <= 80;
   if (action === 'model_pull') return typeof data.model === 'string' && /^[a-z0-9][a-z0-9._-]{0,59}(:[a-z0-9][a-z0-9._-]{0,59})?$/.test(data.model) && !data.model.endsWith('-cloud');
   if (action === 'result') return uuid.test(data.job);
   if (action === 'toggle' || action === 'sharing' || action === 'public_pulls') return typeof data.enabled === 'boolean';
@@ -131,6 +132,7 @@ export default async function handler(req, res) {
       if (!result.ok) return res.status(401).json({ error: 'Sign in again to continue.' });
       actor = (await result.json()).id;
       if (!uuid.test(actor)) return res.status(401).json({ error: 'Invalid account.' });
+      if (action === 'rename') input = { device: data.device, name: data.name.trim() };
       if (action === 'activate') { keyHash = digest(data.code); input = {}; }
     }
     const response = await fetch(new URL('/rest/v1/rpc/auin_exchange', origin), {

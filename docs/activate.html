@@ -10,7 +10,9 @@
 <div id="manage" hidden>
 <button id="signout" type="button">Sign out</button>
 <form id="activate"><label>Activation code<input id="activation-code" autocomplete="off" required maxlength="22"></label><button>Activate device</button></form>
-<section><h2 id="devices-title">Connected devices</h2><div id="devices"></div></section>
+<section aria-labelledby="devices-title" class="owner-devices">
+<div class="owner-heading"><h2 id="devices-title">Connected devices</h2><button id="refresh-devices" type="button">Refresh</button></div>
+<p id="device-count"></p><div id="devices"></div></section>
 <form id="device-chat" hidden><label>Model<select id="cloud-model"></select></label><div id="cloud-transcript" aria-label="Conversation"></div><label>Message<textarea id="cloud-prompt" maxlength="12000" required></textarea></label><button id="cloud-send">Send</button><button type="button" id="cloud-reset">New chat</button></form>
 </div>
 </main></body></html>

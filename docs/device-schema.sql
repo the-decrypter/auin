@@ -65,7 +65,9 @@ begin
   elsif action = 'list' and actor is not null then
     return coalesce((select jsonb_agg(jsonb_build_object('id', id, 'name', name, 'models', models,
       'ready', enabled and last_seen > now() - interval '50 seconds' and models <> '[]'::jsonb,
-      'enabled', enabled, 'publicChat', public_chat, 'publicPulls', public_pulls, 'canPull', enabled and can_pull and last_seen > now() - interval '50 seconds') order by name) from devices where owner_id=actor), '[]'::jsonb);
+      'enabled', enabled, 'publicChat', public_chat, 'lastSeen', last_seen, 'gpuFreeMiB', gpu_free_mib, 'chatSlots', chat_slots,
+      'pendingJobs', (select count(*) from jobs where device_id=devices.id and answer is null and expires>now() and not claimed),
+      'runningJobs', (select count(*) from jobs where device_id=devices.id and answer is null and expires>now() and claimed), 'publicPulls', public_pulls, 'canPull', enabled and can_pull and last_seen > now() - interval '50 seconds') order by name) from devices where owner_id=actor), '[]'::jsonb);
   elsif action = 'guest_catalog' then
     return jsonb_build_object(
       'models', coalesce((select jsonb_agg(distinct model.value)
@@ -135,9 +137,18 @@ begin
       and expires > now() order by expires limit 1 for update skip locked)
       returning * into j;
     return jsonb_build_object('job', j.id, 'request', j.request);
-  elsif action in ('enqueue', 'result', 'toggle', 'remove', 'sharing', 'model_pull', 'public_pulls') and actor is not null then
+  elsif action in ('enqueue', 'result', 'toggle', 'remove', 'sharing', 'model_pull', 'public_pulls', 'rename', 'clear_pending') and actor is not null then
     select * into d from devices where id=(input->>'device')::uuid and owner_id=actor for update;
     if not found then return '{"unknown":true}'::jsonb; end if;
+    if action = 'rename' then
+      update devices set name=input->>'name' where id=d.id;
+      return '{"renamed":true}'::jsonb;
+    end if;
+    if action = 'clear_pending' then
+      with cleared as (delete from jobs where device_id=d.id and not claimed and answer is null returning id)
+      select count(*) into attempts from cleared;
+      return jsonb_build_object('cleared',attempts);
+    end if;
     if action = 'remove' then
       delete from devices where id=d.id and owner_id=actor;
       return '{"removed":true}'::jsonb;
