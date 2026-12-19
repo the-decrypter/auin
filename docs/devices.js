@@ -227,8 +227,12 @@ async function showDevices() {
       const bulk = document.createElement('button');
       const activePlan = device.bulk?.state === 'running';
       bulk.textContent = activePlan ? 'Pause model plan' : 'Install 3070 model plan';
-      bulk.disabled = !activePlan && (device.modelFreeBytes == null || !device.canPull);
+      bulk.disabled = !activePlan && (!device.canPull || busy);
       bulk.addEventListener('click', async () => {
+        if (!activePlan && device.modelFreeBytes == null) {
+          await runLegacyModelPlan(device, bulk);
+          return;
+        }
         if (!activePlan && !confirm('Download the approximately 300 GB RTX 3070 model plan one model at a time? AUIN will stop before a download would leave less than 32 GiB free.')) return;
         bulk.disabled = true;
         try {
@@ -254,6 +258,59 @@ async function showDevices() {
   }
   if (!busy) status(activateNotice || (devices.some(device => device.ready) ? 'A device is ready.' : (chatView ? 'No device is ready. Open Device settings to activate a PC, then load a model.' : 'No device is ready. Enter the activation code shown on your AUIN PC.')));
 }
+async function runLegacyModelPlan(device, button) {
+  if (busy) return;
+  const answer = prompt('Enter the available space on AUINMODELS in GB (not the total drive size). Keep this tab open. AUIN will reserve 32 GiB and stop when the next model exceeds your budget.');
+  if (answer === null) return;
+  const free = Number(answer);
+  if (!Number.isFinite(free) || free <= 34.36) {
+    status('Enter the available GB on the model volume. The plan reserves 32 GiB.');
+    return;
+  }
+  const session = token;
+  busy = true;
+  button.disabled = true;
+  try {
+    const response = await fetch('/3070-model-plan.json');
+    if (!response.ok) throw new Error('Could not load the 3070 model list.');
+    const { models } = await response.json();
+    let budget = Math.floor(free * 1e9) - 34359738368;
+    let installed = 0;
+    for (const item of models) {
+      if (session !== token) return;
+      if (device.models.includes(item.model)) continue;
+      if (!Number.isSafeInteger(item.bytes) || item.bytes <= 0) throw new Error('Invalid model download size.');
+      if (item.bytes > budget) {
+        status('Stopped at the storage budget. Installed ' + installed + ' models.');
+        return;
+      }
+      status('Downloading ' + item.model + ' · ' + installed + ' finished. Keep this tab open.');
+      const reply = await exchange('model_pull', { device: device.id, model: item.model });
+      if (!reply.job) throw new Error(reply.busy ? 'The PC is busy. Try again after its current job.' : 'The PC cannot start a download right now.');
+      let completed = false;
+      for (let attempt = 0; attempt < 405 && session === token; attempt++) {
+        await sleep(5000);
+        if (session !== token) return;
+        const result = await exchange('result', { device: device.id, job: reply.job });
+        if (result.unknown) throw new Error('The model download request expired.');
+        if (!result.answer) continue;
+        if (result.answer.error) throw new Error(result.answer.error);
+        completed = true;
+        break;
+      }
+      if (!completed) throw new Error('The device did not finish the download in time.');
+      budget -= item.bytes;
+      installed++;
+    }
+    status('3070 model plan finished. Installed ' + installed + ' models.');
+  } catch (error) {
+    status(error.message);
+  } finally {
+    busy = false;
+    button.disabled = false;
+  }
+}
+
 function selectDevice(device) {
   if (current !== device.id) resetChat();
   current = device.id;
