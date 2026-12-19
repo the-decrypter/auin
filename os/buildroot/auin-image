@@ -22,7 +22,10 @@ fetch_file() {
     [ ! -f "$file" ] || return 0
     partial=$file.partial
     used=0
-    [ ! -f "$partial" ] || used=$(stat -c %s "$partial")
+    if [ -f "$partial" ]; then
+        used=$(LC_ALL=C ls -ldn "$partial" | awk 'NR == 1 {print $5}')
+        case "$used" in ''|*[!0-9]*) return 1 ;; esac
+    fi
     if [ "$used" -gt "$bytes" ]; then rm -f "$partial"; used=0; fi
     free=$(df -Pk "$files" | awk 'END {print $4}')
     [ "$((free * 1024 - 2147483648))" -ge "$((bytes - used))" ] ||
@@ -44,7 +47,8 @@ install_model() {
     mount_store || return 1
     [ ! -L "$files" ] || return 1
     mkdir -p "$files"
-    [ "$(stat -c %u "$files")" = 0 ] || return 1
+    [ "$(LC_ALL=C ls -ldn "$files" | awk 'NR == 1 {print $3}')" = 0 ] ||
+        { printf '%s\n' 'The image model directory must be owned by root.'; return 1; }
     chmod 755 "$files"
     fetch_file flux.gguf https://huggingface.co/city96/FLUX.1-schnell-gguf/resolve/f495746ed9c5efcf4661f53ef05401dceadc17d2/flux1-schnell-Q4_0.gguf 90a393d3a44bec691c707003f434fdde06064b870bb3c206eb7a4f109b25ff4e 6770707360 &&
     fetch_file clip.safetensors https://huggingface.co/comfyanonymous/flux_text_encoders/resolve/6af2a98e3f615bdfa612fbd85da93d1ed5f69ef5/clip_l.safetensors 660c6f5b1abae9dc498ac2d21e1347d2abdb0cf6c0c0c8576cd796491d9a6cdd 246144152 &&
