@@ -192,11 +192,25 @@ el('chat').addEventListener('submit', async event => {
   el('prompt').value = '';
   try {
     const results = await Promise.allSettled(models.map(async name => {
-      const queued = await exchange('guest_enqueue', { model: name, prompt, language: el('language').value, history: second ? [] : history.slice(-6) });
+      const queued = await exchange('guest_enqueue', { model: name, prompt, language: el('language').value, web: el('web-context').checked, history: second ? [] : history.slice(-6) });
       signal.throwIfAborted();
       if (!queued.job) throw new Error(name + ' has no free public host.');
       const answer = await waitForJob(queued, 300, signal);
       append(name, answer);
+      if (Array.isArray(queued.sources) && queued.sources.length) {
+        const row = document.createElement('p');
+        row.append('Wikipedia sources: ');
+        queued.sources.forEach((source, index) => {
+          if (index) row.append(' · ');
+          const link = document.createElement('a');
+          link.href = 'https://en.wikipedia.org/wiki/' + encodeURIComponent(source.key);
+          link.textContent = source.title;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          row.append(link);
+        });
+        el('transcript').append(row);
+      }
       return answer;
     }));
     signal.throwIfAborted();

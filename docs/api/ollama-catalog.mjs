@@ -29,7 +29,8 @@ export default async function handler(req, res) {
       url = new URL('/search', ollama);
       url.search = new URLSearchParams({ q: query, c: 'local', page: String(page) });
     } else return res.status(400).json({ error: 'Invalid catalog request.' });
-    const result = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(6000) });
+    const result = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(6000),
+      ...(mode === 'search' ? { headers: { 'HX-Request': 'true' } } : {}) });
     if (!result.ok) throw new Error('Catalog unavailable.');
     const html = await result.text();
     const names = [...new Set([...html.matchAll(/href="\/library\/([^"#/?]+)"/g)].map(match => match[1]))];

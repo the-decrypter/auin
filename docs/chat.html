@@ -38,6 +38,7 @@
 <section id="transcript" aria-label="Conversation" aria-live="polite"></section>
 <output id="status" role="status">Checking for available models…</output>
 <form id="chat">
+<label class="inline-setting"><input type="checkbox" id="web-context"> Look up Wikipedia sources for this prompt</label>
 <label>Message<textarea id="prompt" rows="3" maxlength="3000" placeholder="Ask the model a question…" required></textarea></label>
 <div><button id="send" disabled>Send message</button> <button type="button" id="stop-waiting" hidden>Stop waiting</button></div>
 </form>
