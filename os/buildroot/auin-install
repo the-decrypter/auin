@@ -20,8 +20,93 @@ eligible() {
     done
 }
 
+partition_info() {
+    sgdisk --info="$1" "$2"
+}
+
+disk_partition() {
+    local entry
+    for entry in "/sys/block/$disk"/*; do
+        [ -f "$entry/partition" ] && [ "$(cat "$entry/partition")" = "$1" ] || continue
+        printf '/dev/%s\n' "${entry##*/}"
+        return 0
+    done
+    return 1
+}
+
+model_partition() {
+    local entry
+    for entry in "/sys/block/$disk"/*; do
+        [ -f "$entry/partition" ] || continue
+        if blkid "/dev/${entry##*/}" 2>/dev/null | grep -q ' LABEL="AUINMODELS"\( \|$\)' ||
+            partition_info "$(cat "$entry/partition")" "/dev/$disk" | grep -qx "Partition name: 'AUINMODELS'"; then
+            printf '/dev/%s\n' "${entry##*/}"
+            return 0
+        fi
+    done
+    return 1
+}
+
+partition_field() {
+    partition_info "$1" "$2" | awk -v label="$3" 'index($0, label ":") == 1 { print $(NF == 2 ? 2 : 3); exit }'
+}
+
+copy_system_partition() {
+    local part target first last size expected actual
+    part=$1 target=$2
+    first=$(partition_field "$part" "$payload" 'First sector')
+    last=$(partition_field "$part" "$payload" 'Last sector')
+    [ -n "$first" ] && [ -n "$last" ] || return 1
+    size=$((last - first + 1))
+    [ "$size" -gt 0 ] && [ "$size" -le "$(blockdev --getsz "$target")" ] || return 1
+    [ "$((first % 64))" -eq 0 ] && [ "$((size % 64))" -eq 0 ] || return 1
+    if [ "${3:-}" = check ]; then return 0; fi
+    expected=$(dd if="$payload" bs=32768 skip="$((first / 64))" count="$((size / 64))" | sha256sum)
+    dd if="$payload" of="$target" bs=32768 skip="$((first / 64))" count="$((size / 64))" conv=fsync
+    actual=$(head -c "$((size * 512))" "$target" | sha256sum)
+    [ "$actual" = "$expected" ]
+}
+
+upgrade() {
+    local efi root model guid state answer item
+    efi=$(disk_partition 1) && root=$(disk_partition 2) && model=$(disk_partition 3) || return 1
+    [ "$model" = "$preserve" ] || { printf '%s\n' 'Upgrade needs the standard AUIN partition layout.'; return 1; }
+    blkid "$efi" | grep -q ' TYPE="vfat"\( \|$\)' &&
+        blkid "$root" | grep -q ' TYPE="ext4"\( \|$\)' || return 1
+    copy_system_partition 1 "$efi" check && copy_system_partition 2 "$root" check ||
+        { printf '%s\n' 'This image does not fit the existing system partitions. Model storage was left untouched.'; return 1; }
+    guid=$(partition_info 2 "$payload" | awk '/^Partition unique GUID:/ {print $4}')
+    printf '%s\n' "$guid" | grep -Eq '^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$' || return 1
+    state=$(mktemp -d)
+    trap 'umount "$state/root" 2>/dev/null || true; rm -f "$state/settings.tar"; rmdir "$state/root" "$state" 2>/dev/null || true' EXIT
+    mkdir "$state/root"
+    mount -t ext4 -o ro,noload "$root" "$state/root" || return 1
+    grep -qx 'ID=auin' "$state/root/etc/os-release" && [ ! -e "$state/root/usr/share/auin/system.img" ] ||
+        { printf '%s\n' 'The existing system partition could not be verified as AUIN.'; return 1; }
+    printf 'Keep %s and replace the AUIN system on %s? Type upgrade %s: ' "$model" "$destination" "$disk"
+    printf '%s\n' AUIN_UPGRADE_CONFIRM > /dev/ttyS0 2>/dev/null || true
+    IFS= read -r answer
+    [ "$answer" = "upgrade $disk" ] || exit 0
+    umask 077
+    set --
+    for item in var/lib/auin var/lib/connman etc/hostname etc/auin-configured etc/auin-chat-slots etc/wpa_supplicant.conf; do
+        [ ! -e "$state/root/$item" ] || set -- "$@" "$item"
+    done
+    tar -cf "$state/settings.tar" -C "$state/root" "$@" || return 1
+    umount "$state/root" || return 1
+    eligible "$disk" || return 1
+    printf '%s\n' 'Replacing the system partition. Model storage will be kept.'
+    copy_system_partition 2 "$root"
+    mount -t ext4 "$root" "$state/root"
+    tar -xf "$state/settings.tar" -C "$state/root"
+    sync
+    umount "$state/root"
+    copy_system_partition 1 "$efi"
+    sgdisk --partition-guid="2:$guid" "$destination"
+}
+
 printf '\033[2J\033[H\033[33mAUIN\033[0m  /  Install system\n\n'
-printf 'Choose the drive that will run AUIN. Installation erases that drive and creates model storage.\nMinimum 12 GiB.\n\n'
+printf 'Choose a drive. An existing AUIN drive can be upgraded with its models intact.\nA fresh installation erases the selected drive. Minimum 12 GiB.\n\n'
 for entry in /sys/block/*; do
     disk=${entry##*/}
     if eligible "$disk"; then
@@ -34,17 +119,32 @@ printf '%s\n' AUIN_INSTALL_SELECT > /dev/ttyS0 2>/dev/null || true
 IFS= read -r disk
 [ -n "$disk" ] || exit 0
 if ! eligible "$disk"; then printf 'That drive is unavailable.\n'; exit 1; fi
+destination=/dev/$disk
+command -v blkid >/dev/null || { printf '%s\n' 'Unable to identify existing filesystems.'; exit 1; }
+expected=$(cat /usr/share/auin/system.img.sha256)
+expected=${expected%% *}
+actual=$(sha256sum "$payload")
+[ "${actual%% *}" = "$expected" ] || { printf '%s\n' 'The installer image failed verification.'; exit 1; }
+preserve=$(model_partition || true)
+if [ -n "$preserve" ]; then
+    upgrade
+    sync
+    printf '\nAUIN upgraded. Remove the setup media before restarting.\n'
+    printf 'Press Enter to shut down. '
+    printf '%s\n' AUIN_UPGRADE_VERIFIED > /dev/ttyS0 2>/dev/null || true
+    IFS= read -r answer
+    poweroff
+    exit 0
+fi
 printf 'Type erase %s to confirm: ' "$disk"
 printf '%s\n' AUIN_INSTALL_CONFIRM > /dev/ttyS0 2>/dev/null || true
 IFS= read -r answer
 [ "$answer" = "erase $disk" ] || exit 0
 eligible "$disk" || exit 1
-destination=/dev/$disk
+[ -z "$(model_partition || true)" ] || { printf '%s\n' 'Model storage detected. Fresh installation canceled.'; exit 1; }
 printf 'Writing AUIN to %s…\n' "$destination"
 dd if="$payload" of="$destination" bs=4M conv=fsync
 printf 'Verifying the installed image…\n'
-expected=$(cat /usr/share/auin/system.img.sha256)
-expected=${expected%% *}
 actual=$(head -c "$payload_size" "$destination" | sha256sum)
 [ "${actual%% *}" = "$expected" ] || { printf 'Verification failed. Keep the installer attached.\n'; exit 1; }
 printf 'Creating the AUIN model volume…\n'

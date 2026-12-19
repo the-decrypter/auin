@@ -8,9 +8,13 @@ Quiet, precise, tactile. Use a shortwave receiver as the reference. Charcoal is 
 
 [Principles of good design](https://www.vitsoe.com/eu/about/good-design) · [Windows progress guidance](https://learn.microsoft.com/en-us/windows/apps/design/controls/progress-controls) · [Writing for user interfaces](https://www.gov.uk/service-manual/design/writing-for-user-interfaces)
 
-## Standalone preview
+## Standalone setup
 
-Buildroot builds the AUIN root filesystem and Linux kernel directly from source, with BusyBox, eudev, ConnMan, common firmware, and GRUB for x86-64 UEFI. The GitHub workflow boots the image in QEMU and uploads the raw USB image and checksum when the console startup check passes. The preview does not install to an internal disk. Keep the production download on the existing image until the internal installer and physical boot verification are ready.
+Buildroot builds the AUIN root filesystem and Linux kernel directly from source, with BusyBox, eudev, ConnMan, common firmware, and GRUB for x86-64 UEFI. The GitHub workflow boots the image in QEMU and uploads an installer image and checksum.
+
+The installer recognizes the standard layout with EFI, system, and AUINMODELS partitions on the same disk. The upgrade checks the payload checksum, confirms that both system images fit, and requires typing `upgrade <drive>`. It writes the system and EFI partitions, restores pairing and network settings from the old system, and sets the system partition UUID used by GRUB. Installation leaves the model partition entry and contents untouched. A detected model volume prevents the installer from taking the fresh-install path.
+
+The upgrade requires 512-byte logical sectors and enough space in the existing system and EFI partitions. Automatic rolling updates and recovery after power loss during a system write are separate work. Keep a backup of important data before replacing the system.
 
 [Buildroot manual](https://buildroot.org/downloads/manual/manual.html) · [Linux firmware interface](https://docs.kernel.org/driver-api/firmware/request_firmware.html)
 

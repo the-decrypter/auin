@@ -23,7 +23,7 @@ model_store() {
 }
 
 provision() {
-    is_target || { printf '%s\n' 'No supported desktop RTX 3070 was detected.'; return 1; }
+    is_target || { printf '%s\n' 'No supported GPU supported by this driver bundle was detected.'; return 1; }
     [ -r "$modules/nvidia.ko" ] && [ -r "$modules/nvidia-uvm.ko" ] || {
         printf '%s\n' 'The matching kernel modules are missing from this AUIN image.'
         return 1

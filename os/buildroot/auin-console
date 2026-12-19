@@ -88,11 +88,11 @@ gpu_settings() {
         printf '\nNVIDIA compute driver needs attention. AUIN will use the CPU until a compatible driver is installed.\n'
     fi
     if [ ! -x /usr/bin/auin-nvidia ]; then
-        printf '\nThis image does not include the RTX 3070 driver setup. Press any key to return.'
+        printf '\nThis image does not include the NVIDIA compute driver setup. Press any key to return.'
         wait_key
         return 0
     fi
-    printf '\nEnter to return, or type install to prepare the official RTX 3070 driver: '
+    printf '\nEnter to return, or type install to prepare the official NVIDIA compute driver: '
     IFS= read -r choice
     if [ "$choice" = install ]; then
         /usr/bin/auin-nvidia provision || printf '\nDriver setup did not finish.\n'
