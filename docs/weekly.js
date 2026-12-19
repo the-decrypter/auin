@@ -39,11 +39,37 @@ function preview(source, target) {
   frame.srcdoc = '<!doctype html>' + sanitized.documentElement.outerHTML;
   target.replaceChildren(frame);
 }
+let lastResults = '';
+function renderHosts(hosts) {
+  const section = el('live-hosts');
+  section.replaceChildren();
+  if (!hosts.length) return;
+  section.append(renderText('h2', 'This week’s hosts'));
+  for (const host of hosts) {
+    const card = document.createElement('article');
+    const remaining = Math.max(0, host.total - host.completed);
+    let info = !host.online ? 'Offline. The trial resumes when this host checks in.' : !host.total ? 'Waiting for installed models.' :
+      host.completed + ' of ' + host.total + ' model responses · ' + host.running + ' generating';
+    if (host.online && remaining) {
+      const estimate = Math.max(1, Math.ceil(remaining * (host.average_seconds ?? 90) / 60));
+      info += ' · about ' + estimate + ' min of generation left' + (host.average_seconds == null ? ' (initial estimate)' : '');
+    }
+    if (host.judging) info += ' · ' + host.judging + ' model voting';
+    card.append(renderText('h3', host.name), renderText('p', info));
+    section.append(card);
+  }
+}
 async function loadTrials() {
   const response = await fetch('/api/device', { method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ action: 'weekly_results' }) });
   if (!response.ok) throw new Error('Weekly results are temporarily unavailable.');
-  const { entries, votes } = await response.json();
+  const result = await response.json();
+  const key = JSON.stringify(result);
+  if (key === lastResults) return;
+  lastResults = key;
+  const { entries, votes, hosts = [] } = result;
+  renderHosts(hosts);
+  el('trials').replaceChildren();
   const weeks = [...new Set(entries.map(entry => entry.week))];
   const byId = new Map(entries.map(entry => [entry.id, entry]));
   el('trial-status').textContent = weeks.length ? 'Model judges see anonymized submissions from other model families. Votes are opinions, and only cover the listed matchup.' :
@@ -55,8 +81,8 @@ async function loadTrials() {
     section.append(renderText('p', weekEntries[0].prompt));
     for (const entry of weekEntries) {
       const row = document.createElement('article');
-      row.append(renderText('h3', entry.model));
-      const timing = entry.seconds == null ? 'Running' : entry.seconds + ' s elapsed';
+      row.append(renderText('h3', entry.model + ' · ' + (entry.host || 'AUIN host')));
+      const timing = entry.seconds == null ? 'Generating · response will appear when the model finishes' : entry.seconds + ' s elapsed';
       row.append(renderText('p', entry.error ? timing + ' · ' + entry.error : timing));
       if (entry.answer && !entry.error) {
         const button = renderText('button', 'Show preview');
@@ -99,5 +125,54 @@ async function loadPlan() {
   el('plan-search').addEventListener('input', render);
   render();
 }
-loadTrials().catch(error => { el('trial-status').textContent = error.message; });
+function refreshTrials() {
+  loadTrials().catch(error => { el('trial-status').textContent = error.message; });
+}
+refreshTrials();
+setInterval(() => { if (!document.hidden) refreshTrials(); }, 15000);
+async function ownerControls() {
+  const token = sessionStorage.getItem('auin-session');
+  if (!token) return;
+  async function exchange(action, params = {}) {
+    const response = await fetch('/api/device', { method: 'POST',
+      headers: { Authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+      body: JSON.stringify({ action, ...params }) });
+    if (!response.ok) throw new Error('Sign in again through Device settings to manage your host.');
+    return response.json();
+  }
+  const devices = await exchange('list');
+  if (!devices.length) return;
+  const menu = el('host-device');
+  menu.replaceChildren(...devices.map(device => new Option(device.name, device.id)));
+  el('host-controls').hidden = false;
+  function showHost() {
+    const device = devices.find(item => item.id === menu.value);
+    el('host-name').value = device?.weeklyHostLabel || '';
+  }
+  menu.addEventListener('change', showHost);
+  showHost();
+  el('host-start').addEventListener('click', async () => {
+    const device = menu.value;
+    if (!device || !confirm('Publish the host name and generated competition responses for this device?')) return;
+    el('host-start').disabled = true;
+    try {
+      const name = el('host-name').value.trim() || 'AUIN host';
+      await exchange('weekly_label', { device, name });
+      const reply = await exchange('weekly_start', { device });
+      if (!reply.started) throw new Error(reply.noModels ? 'This device has not reported any installed models.' : 'This device is unavailable.');
+      el('host-status').textContent = 'This week’s trial will start on the next idle check-in. Completed responses are kept.';
+      refreshTrials();
+    } catch (error) { el('host-status').textContent = error.message; }
+    finally { el('host-start').disabled = false; }
+  });
+  el('host-leave').addEventListener('click', async () => {
+    try {
+      const reply = await exchange('weekly_bench', { device: menu.value, enabled: false });
+      if (reply.unknown) throw new Error('This device is unavailable.');
+      el('host-status').textContent = 'Device left the competition.';
+      refreshTrials();
+    } catch (error) { el('host-status').textContent = error.message; }
+  });
+}
+ownerControls().catch(() => {});
 loadPlan().catch(() => { el('plan-status').textContent = 'Model storage plan unavailable.'; });

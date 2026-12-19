@@ -78,6 +78,14 @@ create table if not exists auin_private.bulk_downloads (
 );
 alter table auin_private.bulk_downloads enable row level security;
 
+alter table auin_private.devices add column if not exists weekly_host_label text;
+alter table auin_private.devices add column if not exists weekly_priority_until timestamptz;
+alter table auin_private.bulk_downloads add column if not exists active_since timestamptz;
+alter table auin_private.bulk_downloads add column if not exists measured_downloads integer not null default 0;
+alter table auin_private.bulk_downloads add column if not exists measured_seconds double precision not null default 0;
+update auin_private.bulk_downloads set state='paused',message='The old storage plan was replaced by the 300 GB plan.'
+  where state='running' and jsonb_array_length(plan)>163;
+
 create or replace function public.auin_exchange(action text, actor uuid, key_hash text, input jsonb)
 returns jsonb language plpgsql security definer set search_path = pg_catalog, auin_private as $$
 declare
@@ -120,14 +128,28 @@ begin
     return coalesce((select jsonb_agg(jsonb_build_object('id', id, 'name', name, 'models', models,
       'ready', enabled and last_seen > now() - interval '50 seconds' and models <> '[]'::jsonb,
       'enabled', enabled, 'publicChat', public_chat, 'weeklyBench', weekly_bench, 'lastSeen', last_seen, 'modelFreeBytes', model_free_bytes,
-      'bulk', (select jsonb_build_object('state',state,'done',cursor_index,'total',jsonb_array_length(plan),'message',message)
+      'weeklyHostLabel', weekly_host_label,
+      'bulk', (select jsonb_build_object('state',state,'done',cursor_index,'total',jsonb_array_length(plan),'message',message,
+        'downloading',case when active_job is not null and exists(select 1 from jobs where id=active_job and answer is null and expires>now()) then 1 else 0 end,
+        'etaSeconds',case when state='running' and measured_downloads>0 then round((measured_seconds/measured_downloads * (jsonb_array_length(plan)-cursor_index))::numeric) end)
         from bulk_downloads where device_id=devices.id), 'gpuFreeMiB', gpu_free_mib, 'chatSlots', chat_slots,
       'pendingJobs', (select count(*) from jobs where device_id=devices.id and answer is null and expires>now() and not claimed),
       'runningJobs', (select count(*) from jobs where device_id=devices.id and answer is null and expires>now() and claimed), 'publicPulls', public_pulls, 'canPull', enabled and can_pull and last_seen > now() - interval '50 seconds') order by name) from devices where owner_id=actor), '[]'::jsonb);
   elsif action = 'weekly_results' then
     return jsonb_build_object(
+      'hosts', coalesce((select jsonb_agg(to_jsonb(host)) from (
+        select md5(devices.id::text||week_start::text) as key, coalesce(weekly_host_label,'AUIN host') as name,
+          enabled and last_seen>now()-interval '50 seconds' as online,
+          count(w.id) as total, count(w.finished_at) as completed,
+          count(w.started_at) filter(where w.finished_at is null and w.started_at>now()-interval '5 minutes') as running,
+          round(avg(extract(epoch from (w.finished_at-w.started_at)))::numeric,1) as average_seconds,
+          (select count(*) from weekly_votes v where v.device_id=devices.id and v.week=week_start and v.finished_at is null and v.started_at>now()-interval '5 minutes') as judging
+        from devices left join weekly_entries w on w.device_id=devices.id and w.week=week_start
+        where owner_id is not null and weekly_bench group by devices.id order by name limit 24
+      ) host),'[]'::jsonb),
       'entries', coalesce((select jsonb_agg(to_jsonb(e)) from (
         select w.id, w.week, w.model, w.prompt, w.answer, w.error,
+          md5(devices.id::text||w.week::text) as host_key, coalesce(devices.weekly_host_label,'AUIN host') as host,
           case when w.finished_at is not null then round(extract(epoch from (w.finished_at-w.started_at))::numeric,1) end as seconds
         from weekly_entries w join devices on devices.id=w.device_id
         where devices.weekly_bench and w.week >= week_start - 21
@@ -215,7 +237,8 @@ begin
     update jobs set claimed=true where id=(select id from jobs where device_id=d.id and not claimed
       and expires > now() order by expires limit 1 for update skip locked)
       returning * into j;
-    if j.id is null and not exists(select 1 from jobs where device_id=d.id and answer is null and expires>now()) then
+    if j.id is null and (not d.weekly_bench or d.weekly_priority_until is null or d.weekly_priority_until<=now())
+      and not exists(select 1 from jobs where device_id=d.id and answer is null and expires>now()) then
       select * into batch from bulk_downloads where device_id=d.id and state='running';
       if found then
         if batch.active_job is not null then
@@ -226,7 +249,10 @@ begin
             batch.state := 'paused';
           else
             batch.cursor_index := batch.cursor_index + 1;
-            update bulk_downloads set cursor_index=batch.cursor_index, active_job=null, updated_at=now() where device_id=d.id;
+            update bulk_downloads set cursor_index=batch.cursor_index, active_job=null, active_since=null,
+              measured_downloads=measured_downloads + case when batch.active_since is null then 0 else 1 end,
+              measured_seconds=measured_seconds + coalesce(extract(epoch from (now()-batch.active_since)),0),
+              updated_at=now() where device_id=d.id;
           end if;
         end if;
         if batch.state='running' then
@@ -247,7 +273,7 @@ begin
             insert into jobs(device_id,request,claimed,expires) values(d.id,
               jsonb_build_object('kind','model_pull','model',item->>'model'),true,now()+interval '35 minutes')
               returning * into j;
-            update bulk_downloads set active_job=j.id,message='Downloading '||(item->>'model'),updated_at=now() where device_id=d.id;
+            update bulk_downloads set active_job=j.id,active_since=now(),message='Downloading '||(item->>'model'),updated_at=now() where device_id=d.id;
           end if;
         end if;
       end if;
@@ -297,8 +323,12 @@ begin
         end if;
       end if;
     end if;
+    if j.id is null and d.weekly_priority_until is not null and d.weekly_priority_until>now()
+      and not exists(select 1 from jobs where device_id=d.id and answer is null and expires>now()) then
+      update devices set weekly_priority_until=null where id=d.id;
+    end if;
     return jsonb_build_object('job', j.id, 'request', j.request);
-  elsif action in ('enqueue', 'result', 'toggle', 'remove', 'sharing', 'model_pull', 'public_pulls', 'rename', 'clear_pending', 'weekly_bench', 'bulk_start', 'bulk_stop') and actor is not null then
+  elsif action in ('enqueue', 'result', 'toggle', 'remove', 'sharing', 'model_pull', 'public_pulls', 'rename', 'clear_pending', 'weekly_bench', 'bulk_start', 'bulk_stop', 'weekly_start', 'weekly_label') and actor is not null then
     select * into d from devices where id=(input->>'device')::uuid and owner_id=actor for update;
     if not found then return '{"unknown":true}'::jsonb; end if;
     if action = 'bulk_stop' then
@@ -310,13 +340,22 @@ begin
         or d.last_seen <= now()-interval '50 seconds' then return '{"unavailable":true}'::jsonb; end if;
       if d.model_free_bytes < 36507222016 then return '{"diskFull":true}'::jsonb; end if;
       insert into bulk_downloads(device_id,plan) values(d.id,input->'models')
-        on conflict(device_id) do update set plan=excluded.plan,cursor_index=0,active_job=null,
+        on conflict(device_id) do update set plan=excluded.plan,cursor_index=0,active_job=null,active_since=null,measured_downloads=0,measured_seconds=0,
         state='running',message='Waiting for the device',updated_at=now()
         where bulk_downloads.state <> 'running';
       return '{"started":true}'::jsonb;
     end if;
+    if action = 'weekly_start' then
+      if d.models='[]'::jsonb then return '{"noModels":true}'::jsonb; end if;
+      update devices set weekly_bench=true,weekly_priority_until=now()+interval '12 hours' where id=d.id;
+      return '{"started":true}'::jsonb;
+    end if;
+    if action = 'weekly_label' then
+      update devices set weekly_host_label=input->>'name' where id=d.id;
+      return '{}'::jsonb;
+    end if;
     if action = 'weekly_bench' then
-      update devices set weekly_bench=(input->>'enabled')::boolean where id=d.id;
+      update devices set weekly_bench=(input->>'enabled')::boolean,weekly_priority_until=null where id=d.id;
       return '{}'::jsonb;
     end if;
     if action = 'rename' then

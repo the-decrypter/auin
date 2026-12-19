@@ -203,7 +203,11 @@ async function showDevices() {
       details.append(summary, facts, modelList, storage);
       if (device.bulk) {
         const progress = document.createElement('p');
-        progress.textContent = '3070 plan · ' + device.bulk.done + ' of ' + device.bulk.total + ' checked · ' + device.bulk.message;
+        const remaining = Math.max(0, device.bulk.total - device.bulk.done);
+        const estimate = device.bulk.etaSeconds == null ? (device.bulk.state === 'running' ? ' · estimating after the first download' : '') :
+          ' · about ' + Math.max(1, Math.ceil(device.bulk.etaSeconds / 60)) + ' min left';
+        progress.textContent = '3070 plan · ' + (device.bulk.downloading || 0) + ' downloading · ' + remaining +
+          ' left' + estimate + ' · ' + device.bulk.message;
         details.append(progress);
       }
       const actions = document.createElement('div');
@@ -225,7 +229,7 @@ async function showDevices() {
       bulk.textContent = activePlan ? 'Pause model plan' : 'Install 3070 model plan';
       bulk.disabled = !activePlan && (device.modelFreeBytes == null || !device.canPull);
       bulk.addEventListener('click', async () => {
-        if (!activePlan && !confirm('Download the RTX 3070 model plan one model at a time? AUIN will stop before a download would leave less than 32 GiB free.')) return;
+        if (!activePlan && !confirm('Download the approximately 300 GB RTX 3070 model plan one model at a time? AUIN will stop before a download would leave less than 32 GiB free.')) return;
         bulk.disabled = true;
         try {
           const reply = await exchange(activePlan ? 'bulk_stop' : 'bulk_start', { device: device.id });
