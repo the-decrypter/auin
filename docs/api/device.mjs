@@ -10,6 +10,7 @@ const deviceActions = new Set(['begin', 'poll', 'complete']);
 const ownerActions = new Set(['activate', 'list', 'enqueue', 'result', 'toggle', 'remove', 'sharing', 'model_pull', 'public_pulls', 'rename', 'clear_pending', 'weekly_bench', 'bulk_start', 'bulk_stop', 'weekly_start', 'weekly_label']);
 const guestActions = new Set(['guest_models', 'guest_enqueue', 'guest_result', 'guest_catalog', 'guest_pull', 'weekly_results']);
 const catalog = new Set(groupedModels.flatMap(([, ...models]) => models));
+const planSizes = { light: 1200000000, balanced: 3500000000, larger: 6000000000 };
 const languages = new Map(Object.entries({ en: 'English', de: 'German', es: 'Spanish', fr: 'French', pt: 'Portuguese', it: 'Italian', zh: 'Chinese', ja: 'Japanese', ko: 'Korean' }));
 const digest = value => createHash('sha256').update(value).digest('hex');
 
@@ -37,7 +38,8 @@ function validate(action, data) {
           typeof entry.content === 'string' && entry.content.length <= 3000)));
   }
   if (!uuid.test(data.device)) return false;
-  if (action === 'remove' || action === 'clear_pending' || action === 'bulk_start' || action === 'bulk_stop' || action === 'weekly_start') return true;
+  if (action === 'bulk_start') return data.profile === undefined || Object.hasOwn(planSizes, data.profile);
+  if (action === 'remove' || action === 'clear_pending' || action === 'bulk_stop' || action === 'weekly_start') return true;
   if (action === 'rename' || action === 'weekly_label') return typeof data.name === 'string' && data.name.trim().length > 0 && data.name.length <= 80;
   if (action === 'model_pull') return typeof data.model === 'string' && /^[a-z0-9][a-z0-9._-]{0,79}(:[A-Za-z0-9][A-Za-z0-9._-]{0,99})?$/.test(data.model) && !data.model.endsWith('-cloud');
   if (action === 'result') return uuid.test(data.job);
@@ -146,7 +148,10 @@ export default async function handler(req, res) {
       if (!result.ok) return res.status(401).json({ error: 'Sign in again to continue.' });
       actor = (await result.json()).id;
       if (!uuid.test(actor)) return res.status(401).json({ error: 'Invalid account.' });
-      if (action === 'bulk_start') input = { device: data.device, models: bulkPlan.models };
+      if (action === 'bulk_start') {
+        const maxBytes = planSizes[data.profile] ?? Infinity;
+        input = { device: data.device, models: bulkPlan.models.filter(item => item.bytes <= maxBytes) };
+      }
       if (action === 'rename' || action === 'weekly_label') input = { device: data.device, name: data.name.trim() };
       if (action === 'activate') { keyHash = digest(data.code); input = {}; }
     }

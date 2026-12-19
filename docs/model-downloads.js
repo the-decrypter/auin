@@ -6,8 +6,9 @@ const key = 'auin-download-queue:' + deviceId;
 const say = message => { el('status').textContent = message; };
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const GiB = 1024 ** 3;
-let plan, queue, installed, rows;
+let plan, queue, installed, rows, serverState, sending = false;
 const included = item => item.bytes <= (queue ? queue.maxBytes ?? Infinity : Number(el('profile').value));
+const background = () => !el('background-option').hidden && el('background').checked;
 
 async function refreshSession() {
   const refreshToken = sessionStorage.getItem('auin-refresh');
@@ -58,7 +59,9 @@ function render() {
       queue?.failure?.model === name ? 'Needs retry' : 'Waiting');
   }
   const active = queue?.active && !installed.has(queue.active.model) ? 1 : 0;
-  el('counts').textContent = done + ' downloaded · ' + active + ' downloading · ' + (total - done - active) + ' remaining';
+  el('counts').textContent = serverState ?
+    serverState.done + ' downloaded · ' + serverState.downloading + ' downloading · ' + (serverState.total - serverState.done - serverState.downloading) + ' remaining' :
+    done + ' downloaded · ' + active + ' downloading · ' + (total - done - active) + ' remaining';
   el('pause').hidden = !queue;
   el('pause').textContent = queue?.paused ? 'Resume queue' : 'Pause after current download';
   el('retry').hidden = !queue?.failure;
@@ -66,6 +69,20 @@ function render() {
 }
 
 async function advance() {
+  if (queue.server) {
+    const devices = await exchange('list');
+    const device = devices.find(item => item.id === deviceId);
+    if (!device?.bulk) { say('The background queue is unavailable.'); return; }
+    installed = new Set(device.models);
+    serverState = device.bulk;
+    const activeName = serverState.downloading ? serverState.message.replace(/^Downloading /, '') : '';
+    queue.active = activeName ? { model: activeName } : null;
+    queue.paused = serverState.state === 'paused';
+    queue.ended = serverState.state === 'done' ? serverState.message : null;
+    say(serverState.message + (serverState.etaSeconds == null ? '' : ' · about ' + Math.ceil(serverState.etaSeconds / 60) + ' min remaining'));
+    render();
+    return;
+  }
   if (queue.active) {
     const { job, model, bytes } = queue.active;
     const result = await exchange('result', { job });
@@ -137,22 +154,66 @@ async function openQueue() {
   rows = new Map(plan.map(item => [item.model, document.createElement('li')]));
   el('models').replaceChildren(...rows.values());
   queue = JSON.parse(localStorage.getItem(key) || 'null');
+  if (!queue && device.bulk?.state === 'running') queue = { server: true, done: [] };
+  el('background-option').hidden = !(device.modelFreeBytes >= 36507222016);
+  const updateStorageField = () => {
+    el('space-label').hidden = background();
+    el('space').disabled = background();
+    el('storage-help').textContent = background() ? 'AUIN checks the model volume before each download and keeps 32 GiB free.' :
+      'Enter free space on AUINMODELS. AUIN reserves 10%, between 4 and 32 GiB. Keep this page open to send the next download.';
+  };
+  el('background').onchange = updateStorageField;
+  updateStorageField();
   if (!queue) {
     el('start').hidden = false;
     if (device.modelFreeBytes != null) el('space').value = (device.modelFreeBytes / 1e9).toFixed(1);
     say('Ready to start.');
   }
   render();
-  el('start').addEventListener('submit', event => {
+  el('start').addEventListener('submit', async event => {
     event.preventDefault();
+    if (sending) return;
+    const maxBytes = Number(el('profile').value);
+    if (background()) {
+      sending = true;
+      try {
+        const profile = ['light', 'balanced', 'larger'][el('profile').selectedIndex];
+        const result = await exchange('bulk_start', { profile });
+        if (!result.started) throw new Error('Background downloads are unavailable. Check the PC and its free model storage.');
+        queue = { server: true, profile, maxBytes, done: [] };
+        save();
+        el('start').hidden = true;
+        say('Background queue started.');
+        render();
+      } catch (error) { say(error.message); }
+      finally { sending = false; }
+      return;
+    }
     const free = Math.floor(Number(el('space').value) * 1e9);
     const reserve = Math.min(32 * GiB, Math.max(4 * GiB, Math.ceil(free / 10)));
-    queue = { remaining: free - reserve, reserve, maxBytes: Number(el('profile').value), done: queue?.done ?? [], active: null, retries: 0, paused: false, failure: null };
+    serverState = null;
+    queue = { remaining: free - reserve, reserve, maxBytes, done: queue?.done ?? [], active: null, retries: 0, paused: false, failure: null };
     save();
     el('start').hidden = true;
     render();
   });
-  el('pause').onclick = () => { queue.paused = !queue.paused; save(); render(); };
+  el('pause').onclick = async () => {
+    if (queue.server) {
+      if (queue.paused && !queue.profile) {
+        el('start').hidden = false;
+        return;
+      }
+      try {
+        const result = queue.paused ? await exchange('bulk_start', { profile: queue.profile }) : await exchange('bulk_stop');
+        if (result.unknown || result.unavailable || result.diskFull) throw new Error('Could not change the background queue.');
+        await advance();
+      } catch (error) { say(error.message); }
+      return;
+    }
+    queue.paused = !queue.paused;
+    save();
+    render();
+  };
   el('retry').onclick = () => { queue.failure = null; queue.retries = 0; save(); render(); };
   el('change').onclick = () => {
     el('start').hidden = false;

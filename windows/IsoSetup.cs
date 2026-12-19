@@ -17,6 +17,7 @@ internal sealed class IsoSetup : Form
 {
     private const string Image = "AUIN-boot-install-amd64.iso";
     private const string StandaloneImage = "AUIN-Standalone-Setup.img";
+    private const string UniversalImage = "AUIN-Universal-Setup.img";
     private const string SetupVersion = "0.3.3";
     private const string PreviewImage = "AUIN-Standalone-Preview.img";
     private const string SetupAsset = "AUIN-ISO-Downloader.exe";
@@ -44,6 +45,7 @@ internal sealed class IsoSetup : Form
         public bool prerelease { get; set; }
         public override string ToString()
         {
+            if (assets.Any(asset => asset.name == UniversalImage)) return tag_name + "  ·  Install or upgrade";
             if (assets.Any(asset => asset.name == StandaloneImage)) return tag_name + "  ·  Standalone AUIN";
             if (assets.Any(asset => asset.name == PreviewImage)) return tag_name + "  ·  Standalone preview";
             return tag_name + "  ·  Legacy installer" + (prerelease ? " (prerelease)" : "");
@@ -160,7 +162,8 @@ internal sealed class IsoSetup : Form
                 status.Text = "Choose Download image to select a version.";
                 return;
             }
-            var raw = release.assets.FirstOrDefault(asset => asset.name == StandaloneImage) ??
+            var raw = release.assets.FirstOrDefault(asset => asset.name == UniversalImage) ??
+                release.assets.FirstOrDefault(asset => asset.name == StandaloneImage) ??
                 release.assets.FirstOrDefault(asset => asset.name == PreviewImage);
             using (var dialog = new SaveFileDialog
             {
@@ -191,7 +194,7 @@ internal sealed class IsoSetup : Form
         var uri = new Uri("https://api.github.com/repos/" + Auin + "/releases?per_page=30");
         var releases = new JavaScriptSerializer().Deserialize<Release[]>(await ReadText(uri, token));
         var available = releases.Where(release => release.assets != null &&
-            (release.assets.Any(asset => asset.name == StandaloneImage || asset.name == PreviewImage) ||
+            (release.assets.Any(asset => asset.name == UniversalImage || asset.name == StandaloneImage || asset.name == PreviewImage) ||
              new[] { ".part-00", ".part-01", ".sha256" }.All(suffix =>
                  release.assets.Any(asset => asset.name == Image + suffix))))
             .OrderBy(release => release.prerelease).ToArray();

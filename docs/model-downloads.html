@@ -5,6 +5,7 @@
 <form id="start" hidden>
 <label>Model size <select id="profile"><option value="1200000000">Light · up to 1.2 GB per model</option><option value="3500000000">Balanced · up to 3.5 GB per model</option><option value="6000000000">Larger · up to 6 GB per model</option></select></label>
 <p>Start with Light for CPU inference or limited memory. Download size is an estimate. Long chats and concurrent models use additional memory.</p>
-<label>Available model storage (GB)<input id="space" type="number" min="5" step="0.1" required></label><p>Enter free space on AUINMODELS. AUIN reserves 10%, between 4 and 32 GiB. Keep this page open to send the next download.</p><button>Start downloads</button></form>
+<label id="background-option" hidden><input id="background" type="checkbox" checked> Continue downloading when this tab is closed</label>
+<label id="space-label">Available model storage (GB)<input id="space" type="number" min="5" step="0.1" required></label><p id="storage-help">Enter free space on AUINMODELS. AUIN reserves 10%, between 4 and 32 GiB. Keep this page open to send the next download.</p><button>Start downloads</button></form>
 <p><button id="pause" hidden></button> <button id="retry" hidden>Retry model</button> <button id="change" hidden>Change model size or storage budget</button></p>
 <h2>Model plan</h2><p id="counts"></p><label>Find a model <input id="search" type="search"></label><ul id="models"></ul></main></body></html>

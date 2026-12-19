@@ -245,6 +245,15 @@ async function showDevices() {
         } catch (error) { status(error.message); bulk.disabled = false; }
       });
       actions.append(toggle, sharing, guestDownloads, download, bulk, rename, clear, weekly, remove);
+      if (activePlan) {
+        const monitor = document.createElement('button');
+        monitor.textContent = 'Open download status';
+        monitor.addEventListener('click', () => {
+          const page = '/model-downloads.html?device=' + encodeURIComponent(device.id);
+          if (!window.open(page, '_blank')) location.assign(page);
+        });
+        actions.append(monitor);
+      }
       row.append(details, actions);
     }
     return row;
