@@ -122,7 +122,9 @@ models() {
         clear_screen
         printf '\033[33mAUIN\033[0m  /  Models\n\n'
         printf 'A fresh install creates AUINMODELS automatically.\n\n'
-        printf '  1  Download a model\n  2  List installed models\n  3  Chat on this PC\n  0  Back\n\n'
+        printf '  1  Download a chat model\n  2  List installed chat models\n  3  Chat on this PC\n'
+        [ ! -x /usr/bin/auin-image ] || printf '  4  Image generation\n'
+        printf '  0  Back\n\n'
         printf 'Choose an action: '
         IFS= read -r action
         case "$action" in
@@ -137,6 +139,16 @@ models() {
                 fi
                 ;;
             2) /usr/bin/auin-model list || true ;;
+            4)
+                [ -x /usr/bin/auin-image ] || continue
+                /usr/bin/auin-image status
+                printf 'Type enable to download about 10 GB and accept image jobs, or disable to stop. '
+                IFS= read -r choice
+                case "$choice" in
+                    enable) /usr/bin/auin-image install || printf '\nImage setup did not finish. You can retry.\n' ;;
+                    disable) /usr/bin/auin-image disable || true ;;
+                esac
+                ;;
             0) return 0 ;;
             *) continue ;;
         esac

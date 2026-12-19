@@ -1,0 +1,95 @@
+#!/bin/sh
+set -eu
+
+store=/var/lib/auin-model-store
+files=$store/image-peer
+config=/var/lib/auin/image-model
+pid=/run/auin-image.pid
+name='FLUX.1 Schnell'
+
+mount_store() {
+    mkdir -p "$store"
+    grep -q " $store " /proc/mounts && return 0
+    [ -b /dev/disk/by-label/AUINMODELS ] ||
+        { printf '%s\n' 'AUINMODELS is unavailable.'; return 1; }
+    mount -t ext4 -o rw,nosuid,nodev /dev/disk/by-label/AUINMODELS "$store"
+}
+
+fetch_file() {
+    local file url hash bytes partial used free
+    file=$files/$1 url=$2 hash=$3 bytes=$4
+    [ ! -L "$file" ] && [ ! -L "$file.partial" ] || return 1
+    [ ! -f "$file" ] || return 0
+    partial=$file.partial
+    used=0
+    [ ! -f "$partial" ] || used=$(stat -c %s "$partial")
+    if [ "$used" -gt "$bytes" ]; then rm -f "$partial"; used=0; fi
+    free=$(df -Pk "$files" | awk 'END {print $4}')
+    [ "$((free * 1024 - 2147483648))" -ge "$((bytes - used))" ] ||
+        { printf '%s\n' 'Free more space on AUINMODELS before continuing.'; return 1; }
+    printf '\nDownloading %s…\n' "$1"
+    if [ "$used" -lt "$bytes" ]; then
+        curl --proto '=https' --proto-redir '=https' -fL --retry 3 --connect-timeout 20 \
+            --continue-at - --progress-bar "$url" -o "$partial" || return 1
+    fi
+    if ! printf '%s  %s\n' "$hash" "$partial" | sha256sum -c -; then
+        rm -f "$partial"
+        return 1
+    fi
+    chmod 644 "$partial"
+    mv "$partial" "$file"
+}
+
+install_model() {
+    mount_store || return 1
+    [ ! -L "$files" ] || return 1
+    mkdir -p "$files"
+    [ "$(stat -c %u "$files")" = 0 ] || return 1
+    chmod 755 "$files"
+    fetch_file flux.gguf https://huggingface.co/city96/FLUX.1-schnell-gguf/resolve/f495746ed9c5efcf4661f53ef05401dceadc17d2/flux1-schnell-Q4_0.gguf 90a393d3a44bec691c707003f434fdde06064b870bb3c206eb7a4f109b25ff4e 6770707360 &&
+    fetch_file clip.safetensors https://huggingface.co/comfyanonymous/flux_text_encoders/resolve/6af2a98e3f615bdfa612fbd85da93d1ed5f69ef5/clip_l.safetensors 660c6f5b1abae9dc498ac2d21e1347d2abdb0cf6c0c0c8576cd796491d9a6cdd 246144152 &&
+    fetch_file t5.gguf https://huggingface.co/city96/t5-v1_1-xxl-encoder-gguf/resolve/005a6ea51a7d0b84d677b3e633bb52a8c85a83d9/t5-v1_1-xxl-encoder-Q4_K_S.gguf 88b696cfae098f03bb078cc5944ef03aec1e91ec020a6b016b723a0f0532558c 2738574528 &&
+    fetch_file vae.safetensors https://huggingface.co/Comfy-Org/OmniGen-2/resolve/babe908cd4ed58efc7359e9e35b426cd73071949/split_files/vae/ae.safetensors afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38 335304388
+}
+
+start() {
+    [ -r "$config" ] || return 0
+    mount_store || return 1
+    for file in flux.gguf clip.safetensors t5.gguf vae.safetensors; do
+        [ -f "$files/$file" ] || return 1
+    done
+    engine=/usr/lib/auin/image-engine
+    export LD_LIBRARY_PATH="$engine"
+    export GGML_BACKEND_DIR="$engine"
+    start-stop-daemon -S -o -q -b -m -p "$pid" -x "$engine/sd-server" -c auin-model:auin-model -- \
+        --listen-ip 127.0.0.1 --listen-port 7861 --diffusion-model "$files/flux.gguf" \
+        --clip_l "$files/clip.safetensors" --t5xxl "$files/t5.gguf" --vae "$files/vae.safetensors" \
+        --cfg-scale 1.0 --steps 4
+}
+
+case "${1:-}" in
+    install)
+        install_model || exit 1
+        mkdir -p /var/lib/auin
+        printf '%s\n' "$name" > "$config"
+        start
+        ;;
+    start) start ;;
+    stop)
+        [ ! -r "$pid" ] || start-stop-daemon -K -o -q -p "$pid" -x /usr/lib/auin/image-engine/sd-server
+        rm -f "$pid"
+        ;;
+    disable) rm -f "$config"; "$0" stop ;;
+    status)
+        if [ -r "$config" ]; then
+            if curl -fsS --max-time 2 http://127.0.0.1:7861/v1/models | grep -q sd-cpp-local; then
+                printf '%s\n' 'FLUX.1 Schnell is ready. Sign in as the owner to use it, or enable public sharing for others.'
+            else
+                printf '%s\n' 'FLUX.1 Schnell is enabled. The engine may still be loading.'
+            fi
+        else
+            printf '%s\n' 'Image sharing is off.'
+        fi
+        ;;
+    *) exit 2 ;;
+esac

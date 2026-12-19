@@ -45,8 +45,10 @@
 <output id="status" role="status">Checking for available models…</output>
 <form id="chat">
 <div id="image-settings" hidden>
-<label>Image model<select id="image-model"><option value="fast">FLUX Klein · Fast</option><option value="quality">FLUX 3.1 · Detail</option></select></label>
+<label>Image model<select id="image-model" disabled></select></label>
 <label>Shape<select id="image-ratio"><option value="1:1">Square</option><option value="3:2">Landscape</option><option value="2:3">Portrait</option></select></label>
+<p id="image-availability" role="status">Checking image peers…</p>
+<a href="/install.html#image-peers">Set up an image peer</a>
 </div>
 <label>Message<textarea id="prompt" rows="3" maxlength="3000" placeholder="Ask the model a question…" required></textarea></label>
 <div><button id="send" disabled>Send</button> <button type="button" id="stop-waiting" hidden>Offload my request</button></div>

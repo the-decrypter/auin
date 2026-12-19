@@ -11,7 +11,6 @@ let transcript = [];
 let archives = [];
 let operation = null;
 let activeTicket = null;
-let generatingImage = false;
 const imageUrls = new Set();
 let refreshId = 0;
 const account = () => sessionStorage.getItem('auin-session');
@@ -19,7 +18,7 @@ const modeHelp = {
   auto: 'AUIN picks a workspace from your prompt when you are signed in.',
   chat: 'Ask questions or work through an idea with a shared model.',
   code: 'Write code and preview self-contained HTML pages.',
-  image: 'Generate an image and download it. Signed-in accounts can submit five image requests per day, while community capacity lasts.',
+  image: 'An opted-in AUIN PC renders your image. Signed-in accounts can submit five requests per day.',
   audio: 'Write narration and play it with a voice on this browser.'
 };
 
@@ -101,15 +100,28 @@ function availability() {
   const imageMode = el('mode').value === 'image';
   el('second-choice').hidden = imageMode || !el('compare').checked || ready.length < 2;
   el('second-model').disabled = !el('compare').checked || busy || ready.length < 2;
-  el('stop-waiting').hidden = !busy || generatingImage;
+  el('stop-waiting').hidden = !busy;
   el('export-chat').disabled = !transcript.length;
   if (item && !installed && !guestDownloadable(item))
     el('model-status').textContent = 'An owner can install this larger model from Device settings.';
-  el('send').disabled = (!imageMode && !el('model').value) || busy ||
+  el('send').disabled = (imageMode ? !el('image-model').value : !el('model').value) || busy ||
     (!account() && !['auto', 'chat'].includes(el('mode').value));
   el('mode').disabled = busy;
   el('reset').disabled = busy;
   el('saved-list').disabled = busy;
+}
+async function refreshImagePeers() {
+  try {
+    const models = await exchange('image_catalog', {}, account());
+    const select = el('image-model');
+    const previous = select.value;
+    select.replaceChildren(...models.map(name => new Option(name, name)));
+    if (models.includes(previous)) select.value = previous;
+    select.disabled = models.length === 0;
+    el('image-availability').textContent = models.length ? 'Image peer online.' :
+      'No image peer is online. An AUIN device owner needs to enable an image model.';
+    availability();
+  } catch (error) { el('image-availability').textContent = error.message; }
 }
 function renderCatalog() {
   const selected = el('catalog').value;
@@ -210,24 +222,34 @@ function append(label, value, remember = true, mode = 'chat') {
 }
 async function createImage(prompt) {
   if (prompt.length > 1500) { status('Use 1,500 characters or fewer for the image description.'); return; }
+  const model = el('image-model').value;
+  if (!model) { status('No image peer is online.'); return; }
+  operation = new AbortController();
+  const signal = operation.signal;
   busy = true;
-  generatingImage = true;
   availability();
-  status('Generating image…');
+  status('Requesting an image from an AUIN peer…');
   try {
-    const response = await fetch('/api/device', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + account() },
-      body: JSON.stringify({ action: 'generate_image', prompt, model: el('image-model').value, ratio: el('image-ratio').value }),
-      signal: AbortSignal.timeout(60000)
-    });
-    if (!response.ok) {
-      const reply = await response.json().catch(() => ({}));
-      throw new Error(reply.error || 'The image service could not respond.');
+    const job = await exchange('generate_image', { prompt, model, ratio: el('image-ratio').value }, account());
+    activeTicket = job;
+    if (signal.aborted) { await offload(job); return; }
+    if (!job.job) throw new Error('All peers for this model are busy or offline. Try again shortly.');
+    status(model + ' is rendering on a peer. This can take several minutes.');
+    let encoded;
+    for (let attempt = 0; attempt < 138; attempt++) {
+      await pause(5000);
+      signal.throwIfAborted();
+      let result;
+      try { result = await exchange('guest_result', { job: job.job }, job.guestToken); }
+      catch { continue; }
+      signal.throwIfAborted();
+      if (result.unknown) throw new Error('The image request expired or the peer stopped sharing.');
+      if (result.answer?.error) throw new Error(result.answer.error);
+      if (result.answer?.image) { encoded = result.answer.image; break; }
     }
-    const image = await response.blob();
-    const formats = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
-    if (!Object.hasOwn(formats, image.type)) throw new Error('The service returned an unsupported image.');
-    const url = URL.createObjectURL(image);
+    if (!encoded) throw new Error('The peer did not finish the image in time.');
+    const bytes = Uint8Array.from(atob(encoded), char => char.charCodeAt(0));
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
     imageUrls.add(url);
     const card = document.createElement('article');
     const label = document.createElement('h2');
@@ -238,19 +260,19 @@ async function createImage(prompt) {
     picture.src = url;
     picture.alt = prompt;
     download.href = url;
-    download.download = 'auin-image.' + formats[image.type];
+    download.download = 'auin-image.jpg';
     download.textContent = 'Download image';
     card.append(label, download, picture);
     el('transcript').append(card);
     card.scrollIntoView({ block: 'nearest' });
     el('prompt').value = '';
-    const remaining = response.headers.get('X-Image-Requests-Left');
-    status(remaining === null ? 'Image ready.' : 'Image ready. ' + remaining + ' image requests left today.');
+    status('Image ready. ' + job.remaining + ' image requests left today.');
   } catch (error) {
-    status(error.name === 'TimeoutError' ? 'Image generation timed out. Try again.' : error.message);
+    if (!signal.aborted) status(error.message);
   } finally {
     busy = false;
-    generatingImage = false;
+    operation = null;
+    activeTicket = null;
     availability();
   }
 }
@@ -282,7 +304,10 @@ el('stop-waiting').addEventListener('click', () => {
   status('Stopping this request…');
   void offload(activeTicket);
 });
-el('mode').addEventListener('change', workspace);
+el('mode').addEventListener('change', () => {
+  workspace();
+  if (el('mode').value === 'image') void refreshImagePeers();
+});
 el('clear-saved').addEventListener('click', () => {
   el('save-chat').checked = false;
   archives = [];
@@ -427,9 +452,10 @@ el('chat').addEventListener('submit', async event => {
   finally { operation = null; activeTicket = null; busy = false; availability(); }
 });
 workspace();
+refreshImagePeers();
 renderCatalog();
 refresh();
-setInterval(() => { if (!document.hidden && !busy) refresh(false); }, 20000);
+setInterval(() => { if (!document.hidden && !busy) { refresh(false); if (el('mode').value === 'image') refreshImagePeers(); } }, 20000);
 
 let registryPage = 1;
 let registryTerm = '';

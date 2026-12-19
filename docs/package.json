@@ -3,7 +3,6 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "ai": "7.1.15",
     "postgres": "3.4.8"
   }
 }

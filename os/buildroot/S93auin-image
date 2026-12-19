@@ -1,0 +1,5 @@
+#!/bin/sh
+[ ! -r /usr/share/auin/system.img ] || exit 0
+case "$1" in
+    start|stop) /usr/bin/auin-image "$1" ;;
+esac

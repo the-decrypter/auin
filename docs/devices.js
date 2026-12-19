@@ -186,6 +186,7 @@ async function showDevices() {
       const entries = [
         ['Last check-in', Number.isFinite(seen) ? new Date(seen).toLocaleString() : 'No check-in'],
         ['Public AI chat', device.publicChat ? 'Allowed' : 'Private'],
+        ['Image model', online && device.imageModel ? device.imageModel : 'Unavailable'],
         ['Guest downloads', device.publicPulls && device.publicChat ? 'Allowed' : 'Off'],
         ['Jobs', (device.runningJobs || 0) + ' running · ' + (device.pendingJobs || 0) + ' waiting'],
         ['Chat slots', String(device.chatSlots || 1)],

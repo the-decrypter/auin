@@ -11,6 +11,9 @@ const ollama = 'http://127.0.0.1:' + Number(process.env.AUIN_OLLAMA_PORT || 1143
 const directory = process.env.AUIN_DATA_DIR || join(homedir(), '.auin');
 const identity = join(directory, 'relay-token');
 const marker = process.env.AUIN_RELAY_STATUS || join(directory, 'cloud-status.json');
+const imageEndpoint = 'http://127.0.0.1:7861';
+const imageName = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$/;
+const imageSizes = { '1:1': '768x768', '3:2': '768x512', '2:3': '512x768' };
 await mkdir(directory, { recursive: true, mode: 0o700 });
 const random = length => randomBytes(length).toString('base64url');
 let credential;
@@ -70,6 +73,34 @@ async function pullModel(name) {
   } catch { return { text: '', error: 'Ollama did not complete the model download.' }; }
 }
 
+async function getImageModel() {
+  try {
+    const name = (process.env.AUIN_IMAGE_MODEL || await readFile(join(directory, 'image-model'), 'utf8')).trim();
+    if (!imageName.test(name)) return null;
+    const reply = await fetch(imageEndpoint + '/v1/models', { signal: AbortSignal.timeout(2500), redirect: 'error' });
+    if (reply.ok && (await reply.json()).data?.some(model => model.id === 'sd-cpp-local')) return name;
+  } catch {}
+  return null;
+}
+
+async function runImage(request, model) {
+  const { prompt, ratio } = request;
+  if (!model || request.model !== model || typeof prompt !== 'string' || !prompt.trim() || prompt.length > 1500 ||
+      !Object.hasOwn(imageSizes, ratio)) return { text: '', error: 'This image model is unavailable on the peer.' };
+  try {
+    const reply = await fetch(imageEndpoint + '/v1/images/generations', {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10 * 60_000),
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ model: 'sd-cpp-local', prompt, size: imageSizes[ratio], n: 1, output_format: 'jpeg' })
+    });
+    if (!reply.ok) return { text: '', error: 'The peer could not generate that image.' };
+    const image = (await reply.json()).data?.[0]?.b64_json;
+    if (typeof image !== 'string' || image.length > 1000000 || !/^\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(image))
+      return { text: '', error: 'The peer returned an invalid or oversized image.' };
+    return { text: '', image };
+  } catch { return { text: '', error: 'The peer image engine did not finish the request.' }; }
+}
+
 async function run(request, models) {
   if (!request || !models.includes(request.model) || !Array.isArray(request.messages) || request.messages.length > 12) {
     return { text: '', error: 'This model is unavailable on the worker.' };
@@ -127,12 +158,13 @@ while (true) {
   try {
     const available = await getModels();
     const models = available ?? [];
+    const imageModel = await getImageModel();
     const gpu = await checkGpu();
     const chatSlots = gpu !== null && [2, 3].includes(wantedSlots) ? wantedSlots : 1;
-    const pulling = [...active.values()].includes('model_pull');
+    const exclusive = [...active.values()].some(kind => kind === 'model_pull' || kind === 'image');
     const modelFreeBytes = await modelVolumeFree();
-    const reply = await exchange('poll', { models, modelFreeBytes, modelPull: available !== null, gpuFreeMiB: gpu, chatSlots,
-      claim: !pulling && active.size < chatSlots });
+    const reply = await exchange('poll', { models, modelFreeBytes, imageModel, modelPull: available !== null, gpuFreeMiB: gpu, chatSlots,
+      claim: !exclusive && active.size < chatSlots });
     if (reply.pending || reply.unknown) {
       if (reply.unknown || Date.now() >= codeExpires) {
         activationCode = random(16);
@@ -145,11 +177,13 @@ while (true) {
     } else {
       activationCode = undefined;
       codeExpires = 0;
-      await show({ message: models.length ? 'Ready in AUIN Online.' : 'Activated. Download a model to become ready.' });
+      await show({ message: imageModel ? 'Ready for image generation in AUIN Online.' :
+        models.length ? 'Ready in AUIN Online.' : 'Activated. Download a model to become ready.' });
       if (reply.job) {
-        const kind = reply.request?.kind === 'model_pull' ? 'model_pull' : 'chat';
+        const kind = reply.request?.kind ?? 'chat';
         active.set(reply.job, kind);
-        const work = kind === 'model_pull' ? pullModel(reply.request.model) : run(reply.request, models);
+        const work = kind === 'model_pull' ? pullModel(reply.request.model) :
+          kind === 'image' ? runImage(reply.request, imageModel) : run(reply.request, models);
         work.then(answer => exchange('complete', { job: reply.job, answer }))
           .catch(error => console.error('AUIN could not report a device job:', error.message))
           .finally(() => active.delete(reply.job));

@@ -100,6 +100,8 @@ create table if not exists auin_private.image_usage (
   primary key (owner_id, day)
 );
 alter table auin_private.image_usage enable row level security;
+alter table auin_private.devices add column if not exists image_model text;
+alter table auin_private.jobs add column if not exists private_image_owner uuid;
 alter table auin_private.bulk_downloads add column if not exists skipped jsonb not null default '[]'::jsonb;
 
 create or replace function public.auin_exchange(action text, actor uuid, key_hash text, input jsonb)
@@ -124,17 +126,27 @@ declare
   used integer;
   today date := (now() at time zone 'UTC')::date;
 begin
-  if action = 'reserve_image' and actor is not null then
-    perform pg_advisory_xact_lock(1800202707);
-    delete from image_usage where day < date_trunc('month',today)::date;
-    if (select coalesce(sum(requests),0) from image_usage) >= 100 then
-      return '{"monthlyLimit":true}'::jsonb;
-    end if;
+  if action = 'image_catalog' then
+    return coalesce((select jsonb_agg(distinct image_model) from devices
+      where owner_id is not null and enabled and (public_chat or owner_id=actor) and image_model is not null
+        and last_seen > now()-interval '50 seconds'), '[]'::jsonb);
+  elsif action = 'generate_image' and actor is not null and key_hash is not null then
+    select * into d from devices
+      where owner_id is not null and enabled and (public_chat or owner_id=actor) and image_model=input->>'model'
+        and last_seen > now()-interval '50 seconds'
+        and not exists(select 1 from jobs where device_id=devices.id and answer is null and expires>now())
+      order by (owner_id=actor) desc, last_seen desc limit 1 for update skip locked;
+    if not found then return '{"busy":true}'::jsonb; end if;
+    delete from image_usage where day < today-1;
     insert into image_usage as usage(owner_id,day,requests) values(actor,today,1)
       on conflict (owner_id,day) do update set requests=usage.requests+1 where usage.requests < 5
       returning requests into used;
     if used is null then return '{"dailyLimit":true}'::jsonb; end if;
-    return jsonb_build_object('reserved',true,'remaining',5-used);
+    delete from jobs where device_id=d.id and expires<=now();
+    insert into jobs(device_id,request,guest_hash,expires,private_image_owner)
+      values(d.id,jsonb_build_object('kind','image','prompt',input->>'prompt','ratio',input->>'ratio','model',d.image_model),
+        key_hash,now()+interval '12 minutes',case when d.owner_id=actor then actor else null end) returning id into found_id;
+    return jsonb_build_object('job',found_id,'remaining',5-used);
   elsif action = 'begin' then
     delete from enrollment_limits where expires < now();
     insert into enrollment_limits as limits(bucket, attempts, expires)
@@ -157,7 +169,7 @@ begin
   elsif action = 'list' and actor is not null then
     return coalesce((select jsonb_agg(jsonb_build_object('id', id, 'name', name, 'models', models,
       'ready', enabled and last_seen > now() - interval '50 seconds' and models <> '[]'::jsonb,
-      'enabled', enabled, 'publicChat', public_chat, 'weeklyBench', weekly_bench, 'lastSeen', last_seen, 'modelFreeBytes', model_free_bytes,
+      'enabled', enabled, 'publicChat', public_chat, 'weeklyBench', weekly_bench, 'lastSeen', last_seen, 'modelFreeBytes', model_free_bytes, 'imageModel', image_model,
       'weeklyHostLabel', weekly_host_label,
       'bulk', (select jsonb_build_object('state',state,'done',cursor_index,'total',jsonb_array_length(plan),'message',message,'skipped',skipped,
         'downloading',case when active_job is not null and exists(select 1 from jobs where id=active_job and answer is null and expires>now()) then 1 else 0 end,
@@ -212,7 +224,7 @@ begin
   elsif action = 'guest_result' then
     select jobs.* into j from jobs join devices on devices.id=jobs.device_id
       where jobs.id=(input->>'job')::uuid and jobs.guest_hash=key_hash and jobs.expires > now()
-      and devices.enabled and devices.public_chat;
+      and devices.enabled and (devices.public_chat or jobs.private_image_owner=devices.owner_id);
     if not found then return '{"unknown":true}'::jsonb; end if;
     return jsonb_build_object('answer',j.answer);
   elsif action = 'guest_pull' then
@@ -241,7 +253,7 @@ begin
     select * into d from devices
       where owner_id is not null and enabled and public_chat and last_seen > now() - interval '50 seconds'
       and models ? (input->'request'->>'model')
-      and not exists(select 1 from jobs where device_id=devices.id and answer is null and expires > now() and request->>'kind'='model_pull')
+      and not exists(select 1 from jobs where device_id=devices.id and answer is null and expires > now() and request->>'kind' in ('model_pull','image'))
       and (select count(*) from jobs where device_id=devices.id and answer is null and expires > now()) < chat_slots
       order by last_seen desc limit 1 for update skip locked;
     if not found then return '{"busy":true}'::jsonb; end if;
@@ -277,7 +289,8 @@ begin
       return '{}'::jsonb;
     end if;
     update devices set last_seen=now(), models=input->'models', can_pull=coalesce((input->>'modelPull')::boolean,false),
-      gpu_free_mib=(input->>'gpuFreeMiB')::integer, model_free_bytes=(input->>'modelFreeBytes')::bigint, chat_slots=coalesce((input->>'chatSlots')::integer,1) where id=d.id;
+      gpu_free_mib=(input->>'gpuFreeMiB')::integer, model_free_bytes=(input->>'modelFreeBytes')::bigint,
+      image_model=input->>'imageModel', chat_slots=coalesce((input->>'chatSlots')::integer,1) where id=d.id;
     if coalesce((input->>'claim')::boolean,true) = false then return '{}'::jsonb; end if;
     update jobs set claimed=true where id=(select id from jobs where device_id=d.id and not claimed
       and expires > now() order by expires limit 1 for update skip locked)
@@ -460,7 +473,7 @@ begin
       or not (d.models ? (input->'request'->>'model')) then
       return '{"offline":true}'::jsonb;
     end if;
-    if exists(select 1 from jobs where device_id=d.id and answer is null and request->>'kind'='model_pull')
+    if exists(select 1 from jobs where device_id=d.id and answer is null and request->>'kind' in ('model_pull','image'))
       or (select count(*) from jobs where device_id=d.id and answer is null) >= d.chat_slots then
       return '{"busy":true}'::jsonb;
     end if;
