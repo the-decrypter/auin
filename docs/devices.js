@@ -197,7 +197,15 @@ async function showDevices() {
       }
       const modelList = document.createElement('p');
       modelList.textContent = device.models.length ? 'Reported models: ' + device.models.join(', ') : 'No models reported.';
-      details.append(summary, facts, modelList);
+      const storage = document.createElement('p');
+      storage.textContent = device.modelFreeBytes == null ? 'Model volume free space is unavailable from this relay.' :
+        'Model volume: ' + (device.modelFreeBytes / 1e9).toFixed(1) + ' GB free.';
+      details.append(summary, facts, modelList, storage);
+      if (device.bulk) {
+        const progress = document.createElement('p');
+        progress.textContent = '3070 plan · ' + device.bulk.done + ' of ' + device.bulk.total + ' checked · ' + device.bulk.message;
+        details.append(progress);
+      }
       const actions = document.createElement('div');
       actions.className = 'owner-actions';
       const weekly = document.createElement('button');
@@ -212,7 +220,23 @@ async function showDevices() {
           status(device.weeklyBench ? 'Weekly trials stopped.' : 'Weekly trials enabled. Results appear on the Weekly model trials page.');
         } catch (error) { status(error.message); weekly.disabled = false; }
       });
-      actions.append(toggle, sharing, guestDownloads, download, rename, clear, weekly, remove);
+      const bulk = document.createElement('button');
+      const activePlan = device.bulk?.state === 'running';
+      bulk.textContent = activePlan ? 'Pause model plan' : 'Install 3070 model plan';
+      bulk.disabled = !activePlan && (device.modelFreeBytes == null || !device.canPull);
+      bulk.addEventListener('click', async () => {
+        if (!activePlan && !confirm('Download the RTX 3070 model plan one model at a time? AUIN will stop before a download would leave less than 32 GiB free.')) return;
+        bulk.disabled = true;
+        try {
+          const reply = await exchange(activePlan ? 'bulk_stop' : 'bulk_start', { device: device.id });
+          if (reply.unknown) throw new Error('The device is no longer registered.');
+          if (reply.unavailable) throw new Error('The device must be online and report model storage.');
+          if (reply.diskFull) throw new Error('The model volume does not have enough free storage.');
+          await showDevices();
+          status(activePlan ? 'Plan paused. The current download can finish.' : 'Model downloads are queued.');
+        } catch (error) { status(error.message); bulk.disabled = false; }
+      });
+      actions.append(toggle, sharing, guestDownloads, download, bulk, rename, clear, weekly, remove);
       row.append(details, actions);
     }
     return row;

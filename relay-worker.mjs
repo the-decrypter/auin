@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { randomBytes } from 'node:crypto';
 import { hostname, homedir } from 'node:os';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile, statfs } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 
@@ -51,12 +51,12 @@ async function getModels() {
     const reply = await fetch(ollama + '/api/tags', { signal: AbortSignal.timeout(3000), redirect: 'error' });
     if (!reply.ok) return null;
     return (await reply.json()).models.map(model => model.name)
-      .filter(name => /^[A-Za-z0-9_./:-]{1,150}$/.test(name) && !name.endsWith('-cloud')).slice(0, 50);
+      .filter(name => /^[A-Za-z0-9_./:-]{1,150}$/.test(name) && !name.endsWith('-cloud')).slice(0, 256);
   } catch { return null; }
 }
 
 async function pullModel(name) {
-  if (typeof name !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,59}(:[a-z0-9][a-z0-9._-]{0,59})?$/.test(name) || name.endsWith('-cloud')) {
+  if (typeof name !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,79}(:[A-Za-z0-9][A-Za-z0-9._-]{0,99})?$/.test(name) || name.endsWith('-cloud')) {
     return { text: '', error: 'That model name is unavailable for remote downloads.' };
   }
   try {
@@ -105,6 +105,22 @@ async function checkGpu() {
   return gpuFreeMiB;
 }
 
+async function modelVolumeFree() {
+  try {
+    let path = process.env.OLLAMA_MODELS;
+    if (!path && process.platform === 'linux') {
+      path = '/var/lib/auin-model-store';
+      const mounts = await readFile('/proc/self/mountinfo', 'utf8');
+      if (!mounts.split('\n').some(line => line.split(' ')[4] === path)) return null;
+    }
+    if (!path && process.platform === 'win32') path = join(homedir(), '.ollama', 'models');
+    if (!path) return null;
+    const space = await statfs(path, { bigint: true });
+    const free = Number(space.bavail * space.bsize);
+    return Number.isSafeInteger(free) && free >= 0 ? free : null;
+  } catch { return null; }
+}
+
 let codeExpires = 0;
 let activationCode;
 while (true) {
@@ -114,7 +130,8 @@ while (true) {
     const gpu = await checkGpu();
     const chatSlots = gpu !== null && [2, 3].includes(wantedSlots) ? wantedSlots : 1;
     const pulling = [...active.values()].includes('model_pull');
-    const reply = await exchange('poll', { models, modelPull: available !== null, gpuFreeMiB: gpu, chatSlots,
+    const modelFreeBytes = await modelVolumeFree();
+    const reply = await exchange('poll', { models, modelFreeBytes, modelPull: available !== null, gpuFreeMiB: gpu, chatSlots,
       claim: !pulling && active.size < chatSlots });
     if (reply.pending || reply.unknown) {
       if (reply.unknown || Date.now() >= codeExpires) {

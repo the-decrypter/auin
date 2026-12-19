@@ -227,6 +227,7 @@ el('chat').addEventListener('submit', async event => {
 });
 renderCatalog();
 refresh();
+setInterval(() => { if (!document.hidden && !busy) refresh(false); }, 20000);
 
 let registryPage = 1;
 let registryTerm = '';

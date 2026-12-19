@@ -1,4 +1,5 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
+import bulkPlan from '../3070-model-plan.json' with { type: 'json' };
 import { catalog as groupedModels, guestDownloadable } from '../model-catalog.mjs';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -6,7 +7,7 @@ const token = /^[A-Za-z0-9_-]{43}$/;
 const code = /^[A-Za-z0-9_-]{22}$/;
 const model = /^[A-Za-z0-9_./:-]{1,150}$/;
 const deviceActions = new Set(['begin', 'poll', 'complete']);
-const ownerActions = new Set(['activate', 'list', 'enqueue', 'result', 'toggle', 'remove', 'sharing', 'model_pull', 'public_pulls', 'rename', 'clear_pending', 'weekly_bench']);
+const ownerActions = new Set(['activate', 'list', 'enqueue', 'result', 'toggle', 'remove', 'sharing', 'model_pull', 'public_pulls', 'rename', 'clear_pending', 'weekly_bench', 'bulk_start', 'bulk_stop']);
 const guestActions = new Set(['guest_models', 'guest_enqueue', 'guest_result', 'guest_catalog', 'guest_pull', 'weekly_results']);
 const catalog = new Set(groupedModels.flatMap(([, ...models]) => models));
 const languages = new Map(Object.entries({ en: 'English', de: 'German', es: 'Spanish', fr: 'French', pt: 'Portuguese', it: 'Italian', zh: 'Chinese', ja: 'Japanese', ko: 'Korean' }));
@@ -19,7 +20,8 @@ function validate(action, data) {
   if (action === 'poll') return (data.claim === undefined || typeof data.claim === 'boolean') &&
     (data.chatSlots === undefined || (Number.isInteger(data.chatSlots) && data.chatSlots >= 1 && data.chatSlots <= 3)) &&
     (data.gpuFreeMiB == null || (Number.isInteger(data.gpuFreeMiB) && data.gpuFreeMiB >= 0 && data.gpuFreeMiB <= 1024 * 1024)) &&
-    (data.modelPull === undefined || typeof data.modelPull === 'boolean') && Array.isArray(data.models) && data.models.length <= 50 && data.models.every(name => typeof name === 'string' && model.test(name) && !name.endsWith('-cloud'));
+    (data.modelFreeBytes == null || (Number.isSafeInteger(data.modelFreeBytes) && data.modelFreeBytes >= 0)) &&
+    (data.modelPull === undefined || typeof data.modelPull === 'boolean') && Array.isArray(data.models) && data.models.length <= 256 && data.models.every(name => typeof name === 'string' && model.test(name) && !name.endsWith('-cloud'));
   if (action === 'complete') return uuid.test(data.job) && data.answer && typeof data.answer.text === 'string' && data.answer.text.length <= 24000 &&
     (data.answer.error === undefined || typeof data.answer.error === 'string' && data.answer.error.length <= 200);
   if (action === 'list' || (action === 'guest_models' || action === 'guest_catalog')) return true;
@@ -35,9 +37,9 @@ function validate(action, data) {
           typeof entry.content === 'string' && entry.content.length <= 3000)));
   }
   if (!uuid.test(data.device)) return false;
-  if (action === 'remove' || action === 'clear_pending') return true;
+  if (action === 'remove' || action === 'clear_pending' || action === 'bulk_start' || action === 'bulk_stop') return true;
   if (action === 'rename') return typeof data.name === 'string' && data.name.trim().length > 0 && data.name.length <= 80;
-  if (action === 'model_pull') return typeof data.model === 'string' && /^[a-z0-9][a-z0-9._-]{0,59}(:[a-z0-9][a-z0-9._-]{0,59})?$/.test(data.model) && !data.model.endsWith('-cloud');
+  if (action === 'model_pull') return typeof data.model === 'string' && /^[a-z0-9][a-z0-9._-]{0,79}(:[A-Za-z0-9][A-Za-z0-9._-]{0,99})?$/.test(data.model) && !data.model.endsWith('-cloud');
   if (action === 'result') return uuid.test(data.job);
   if (action === 'toggle' || action === 'sharing' || action === 'public_pulls' || action === 'weekly_bench') return typeof data.enabled === 'boolean';
   const request = data.request;
@@ -133,6 +135,7 @@ export default async function handler(req, res) {
       if (!result.ok) return res.status(401).json({ error: 'Sign in again to continue.' });
       actor = (await result.json()).id;
       if (!uuid.test(actor)) return res.status(401).json({ error: 'Invalid account.' });
+      if (action === 'bulk_start') input = { device: data.device, models: bulkPlan.models };
       if (action === 'rename') input = { device: data.device, name: data.name.trim() };
       if (action === 'activate') { keyHash = digest(data.code); input = {}; }
     }

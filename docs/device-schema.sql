@@ -66,6 +66,18 @@ create table if not exists auin_private.weekly_votes (
 alter table auin_private.weekly_entries enable row level security;
 alter table auin_private.weekly_votes enable row level security;
 
+alter table auin_private.devices add column if not exists model_free_bytes bigint;
+create table if not exists auin_private.bulk_downloads (
+  device_id uuid primary key references auin_private.devices(id) on delete cascade,
+  plan jsonb not null,
+  cursor_index integer not null default 0,
+  active_job uuid,
+  state text not null default 'running',
+  message text not null default 'Waiting for the device',
+  updated_at timestamptz not null default now()
+);
+alter table auin_private.bulk_downloads enable row level security;
+
 create or replace function public.auin_exchange(action text, actor uuid, key_hash text, input jsonb)
 returns jsonb language plpgsql security definer set search_path = pg_catalog, auin_private as $$
 declare
@@ -80,6 +92,10 @@ declare
   left_entry weekly_entries%rowtype;
   right_entry weekly_entries%rowtype;
   judge_name text;
+  batch bulk_downloads%rowtype;
+  item jsonb;
+  previous jobs%rowtype;
+  free_bytes bigint;
 begin
   if action = 'begin' then
     delete from enrollment_limits where expires < now();
@@ -103,7 +119,9 @@ begin
   elsif action = 'list' and actor is not null then
     return coalesce((select jsonb_agg(jsonb_build_object('id', id, 'name', name, 'models', models,
       'ready', enabled and last_seen > now() - interval '50 seconds' and models <> '[]'::jsonb,
-      'enabled', enabled, 'publicChat', public_chat, 'weeklyBench', weekly_bench, 'lastSeen', last_seen, 'gpuFreeMiB', gpu_free_mib, 'chatSlots', chat_slots,
+      'enabled', enabled, 'publicChat', public_chat, 'weeklyBench', weekly_bench, 'lastSeen', last_seen, 'modelFreeBytes', model_free_bytes,
+      'bulk', (select jsonb_build_object('state',state,'done',cursor_index,'total',jsonb_array_length(plan),'message',message)
+        from bulk_downloads where device_id=devices.id), 'gpuFreeMiB', gpu_free_mib, 'chatSlots', chat_slots,
       'pendingJobs', (select count(*) from jobs where device_id=devices.id and answer is null and expires>now() and not claimed),
       'runningJobs', (select count(*) from jobs where device_id=devices.id and answer is null and expires>now() and claimed), 'publicPulls', public_pulls, 'canPull', enabled and can_pull and last_seen > now() - interval '50 seconds') order by name) from devices where owner_id=actor), '[]'::jsonb);
   elsif action = 'weekly_results' then
@@ -192,11 +210,48 @@ begin
       return '{}'::jsonb;
     end if;
     update devices set last_seen=now(), models=input->'models', can_pull=coalesce((input->>'modelPull')::boolean,false),
-      gpu_free_mib=(input->>'gpuFreeMiB')::integer, chat_slots=coalesce((input->>'chatSlots')::integer,1) where id=d.id;
+      gpu_free_mib=(input->>'gpuFreeMiB')::integer, model_free_bytes=(input->>'modelFreeBytes')::bigint, chat_slots=coalesce((input->>'chatSlots')::integer,1) where id=d.id;
     if coalesce((input->>'claim')::boolean,true) = false then return '{}'::jsonb; end if;
     update jobs set claimed=true where id=(select id from jobs where device_id=d.id and not claimed
       and expires > now() order by expires limit 1 for update skip locked)
       returning * into j;
+    if j.id is null and not exists(select 1 from jobs where device_id=d.id and answer is null and expires>now()) then
+      select * into batch from bulk_downloads where device_id=d.id and state='running';
+      if found then
+        if batch.active_job is not null then
+          select * into previous from jobs where id=batch.active_job;
+          if previous.answer is null or previous.answer ? 'error' then
+            update bulk_downloads set state='paused',
+              message=coalesce(previous.answer->>'error','The last download did not finish.'),updated_at=now() where device_id=d.id;
+            batch.state := 'paused';
+          else
+            batch.cursor_index := batch.cursor_index + 1;
+            update bulk_downloads set cursor_index=batch.cursor_index, active_job=null, updated_at=now() where device_id=d.id;
+          end if;
+        end if;
+        if batch.state='running' then
+          item := batch.plan->batch.cursor_index;
+          while item is not null and (input->'models') ? (item->>'model') loop
+            batch.cursor_index := batch.cursor_index + 1;
+            item := batch.plan->batch.cursor_index;
+          end loop;
+          update bulk_downloads set cursor_index=batch.cursor_index where device_id=d.id;
+          free_bytes := (input->>'modelFreeBytes')::bigint;
+          if item is null then
+            update bulk_downloads set state='done',message='All selected models are installed.',updated_at=now() where device_id=d.id;
+          elsif free_bytes is null or free_bytes < (item->>'bytes')::bigint + 34359738368 then
+            update bulk_downloads set state='paused',message='Paused to keep 32 GiB free on the model volume.',updated_at=now() where device_id=d.id;
+          elsif not coalesce((input->>'modelPull')::boolean,false) then
+            update bulk_downloads set state='paused',message='Ollama is unavailable on the device.',updated_at=now() where device_id=d.id;
+          else
+            insert into jobs(device_id,request,claimed,expires) values(d.id,
+              jsonb_build_object('kind','model_pull','model',item->>'model'),true,now()+interval '35 minutes')
+              returning * into j;
+            update bulk_downloads set active_job=j.id,message='Downloading '||(item->>'model'),updated_at=now() where device_id=d.id;
+          end if;
+        end if;
+      end if;
+    end if;
     if j.id is null and d.weekly_bench
       and not exists(select 1 from jobs where device_id=d.id and answer is null and expires>now()) then
       challenge := 'Create one complete, self-contained HTML page for ' ||
@@ -205,7 +260,7 @@ begin
           [1 + (((week_start - date '2026-01-05') / 7) % 8 + 8) % 8] ||
         '. Use semantic HTML, inline CSS only, readable contrast and a responsive layout. No JavaScript, embeds, remote assets or external requests. Include a visible two-sentence design rationale. Return just the HTML.';
       insert into weekly_entries(device_id,week,model,prompt)
-        select d.id,week_start,name,challenge from jsonb_array_elements_text(input->'models') as model_names(name) limit 50
+        select d.id,week_start,name,challenge from jsonb_array_elements_text(input->'models') as model_names(name) limit 256
         on conflict(device_id,week,model) do nothing;
       update weekly_entries set finished_at=started_at+interval '5 minutes',error='Timed out'
         where device_id=d.id and week=week_start and finished_at is null and started_at < now()-interval '5 minutes';
@@ -243,9 +298,23 @@ begin
       end if;
     end if;
     return jsonb_build_object('job', j.id, 'request', j.request);
-  elsif action in ('enqueue', 'result', 'toggle', 'remove', 'sharing', 'model_pull', 'public_pulls', 'rename', 'clear_pending', 'weekly_bench') and actor is not null then
+  elsif action in ('enqueue', 'result', 'toggle', 'remove', 'sharing', 'model_pull', 'public_pulls', 'rename', 'clear_pending', 'weekly_bench', 'bulk_start', 'bulk_stop') and actor is not null then
     select * into d from devices where id=(input->>'device')::uuid and owner_id=actor for update;
     if not found then return '{"unknown":true}'::jsonb; end if;
+    if action = 'bulk_stop' then
+      update bulk_downloads set state='paused',message='Paused by owner. The current download can finish.',updated_at=now() where device_id=d.id;
+      return '{}'::jsonb;
+    end if;
+    if action = 'bulk_start' then
+      if not d.enabled or not d.can_pull or d.model_free_bytes is null or d.last_seen is null
+        or d.last_seen <= now()-interval '50 seconds' then return '{"unavailable":true}'::jsonb; end if;
+      if d.model_free_bytes < 36507222016 then return '{"diskFull":true}'::jsonb; end if;
+      insert into bulk_downloads(device_id,plan) values(d.id,input->'models')
+        on conflict(device_id) do update set plan=excluded.plan,cursor_index=0,active_job=null,
+        state='running',message='Waiting for the device',updated_at=now()
+        where bulk_downloads.state <> 'running';
+      return '{"started":true}'::jsonb;
+    end if;
     if action = 'weekly_bench' then
       update devices set weekly_bench=(input->>'enabled')::boolean where id=d.id;
       return '{}'::jsonb;
