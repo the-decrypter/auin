@@ -19,7 +19,7 @@ fetch_file() {
     local file url hash bytes partial used free
     file=$files/$1 url=$2 hash=$3 bytes=$4
     [ ! -L "$file" ] && [ ! -L "$file.partial" ] || return 1
-    [ ! -f "$file" ] || return 0
+    if [ -f "$file" ]; then printf '%s  %s\n' "$hash" "$file" | sha256sum -c - || return 1; return 0; fi
     partial=$file.partial
     used=0
     if [ -f "$partial" ]; then
@@ -32,8 +32,8 @@ fetch_file() {
         { printf '%s\n' 'Free more space on AUINMODELS before continuing.'; return 1; }
     printf '\nDownloading %s…\n' "$1"
     if [ "$used" -lt "$bytes" ]; then
-        curl --proto '=https' --proto-redir '=https' -fL --retry 3 --connect-timeout 20 \
-            --continue-at - --progress-bar "$url" -o "$partial" || return 1
+        curl --silent --show-error --max-time 6000 --proto '=https' --proto-redir '=https' -fL --retry 3 --connect-timeout 20 \
+            --continue-at - "$url" -o "$partial" || return 1
     fi
     if ! printf '%s  %s\n' "$hash" "$partial" | sha256sum -c -; then
         rm -f "$partial"
@@ -50,46 +50,148 @@ install_model() {
     [ "$(LC_ALL=C ls -ldn "$files" | awk 'NR == 1 {print $3}')" = 0 ] ||
         { printf '%s\n' 'The image model directory must be owned by root.'; return 1; }
     chmod 755 "$files"
-    fetch_file flux.gguf https://huggingface.co/city96/FLUX.1-schnell-gguf/resolve/f495746ed9c5efcf4661f53ef05401dceadc17d2/flux1-schnell-Q4_0.gguf 90a393d3a44bec691c707003f434fdde06064b870bb3c206eb7a4f109b25ff4e 6770707360 &&
+    fetch_file "$file_name" "$url" "$hash" "$bytes" || return 1
+    case "$key" in flux|flux-*) ;; *) return 0 ;; esac
     fetch_file clip.safetensors https://huggingface.co/comfyanonymous/flux_text_encoders/resolve/6af2a98e3f615bdfa612fbd85da93d1ed5f69ef5/clip_l.safetensors 660c6f5b1abae9dc498ac2d21e1347d2abdb0cf6c0c0c8576cd796491d9a6cdd 246144152 &&
     fetch_file t5.gguf https://huggingface.co/city96/t5-v1_1-xxl-encoder-gguf/resolve/005a6ea51a7d0b84d677b3e633bb52a8c85a83d9/t5-v1_1-xxl-encoder-Q4_K_S.gguf 88b696cfae098f03bb078cc5944ef03aec1e91ec020a6b016b723a0f0532558c 2738574528 &&
     fetch_file vae.safetensors https://huggingface.co/Comfy-Org/OmniGen-2/resolve/babe908cd4ed58efc7359e9e35b426cd73071949/split_files/vae/ae.safetensors afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38 335304388
 }
 
+select_model() {
+    spec=$(/usr/bin/node /opt/auin/current/recipe.mjs "$1") || return 1
+    set -- $spec
+    key=$1 url=$2 hash=$3 bytes=$4 steps=$5 cfg=$6
+    name=$(/usr/bin/node /opt/auin/current/recipe.mjs "$key" name)
+    case "$key" in
+        flux) file_name=flux.gguf ;;
+        flux-*) file_name="$key.gguf" ;;
+        *) file_name="$key.safetensors" ;;
+    esac
+}
+
+# The driver and the CUDA backend must both enumerate the GPU. Never choose
+# the automatic backend for image inference.
+cuda_dir="$files/cuda12"
+driver_lib="$store/nvidia/620.85.02/lib"
+image_status() { printf '%s\n' "$1" >/run/auin-image-state; }
+provision_cuda() {
+    local prefix temp
+    if ! nvidia-smi -L 2>/dev/null | grep -q 'GPU 0:'; then
+        image_status 'No NVIDIA GPU detected by the driver. Prepare the driver and restart.'
+        return 1
+    fi
+    [ ! -L "$files" ] && [ ! -L "$cuda_dir" ] || return 1
+    mkdir -p "$cuda_dir" || return 1
+    for dir in "$files" "$cuda_dir"; do
+        [ "$(LC_ALL=C ls -ldn "$dir" | awk 'NR==1 {print $3}')" = 0 ] || return 1
+        chmod 755 "$dir" || return 1
+    done
+    image_status 'Checking the CUDA runtime'
+    prefix=https://developer.download.nvidia.com/compute/cuda/redist
+    if [ ! -f "$cuda_dir/libcudart.so.12" ]; then
+        fetch_file runtime.tar.xz "$prefix/cuda_cudart/linux-x86_64/cuda_cudart-linux-x86_64-12.8.90-archive.tar.xz" 8d566b5fe745c46842dc16945cf36686227536decd2302c372be86da37faca68 1354240 || return 1
+        xz -dc "$files/runtime.tar.xz" | tar -xOf - cuda_cudart-linux-x86_64-12.8.90-archive/lib/libcudart.so.12.8.90 >"$cuda_dir/runtime.tmp" || return 1
+        printf 'c3a75b33af334a3486d197dbd1584a2985183ba4688d237a2be5f2f679329920  %s\n' "$cuda_dir/runtime.tmp" | sha256sum -c - || return 1
+        mv "$cuda_dir/runtime.tmp" "$cuda_dir/libcudart.so.12" || return 1
+        rm -f "$files/runtime.tar.xz"
+    fi
+    if [ ! -f "$cuda_dir/libcublas.so.12" ] || [ ! -f "$cuda_dir/libcublasLt.so.12" ]; then
+        image_status 'Downloading NVIDIA CUDA libraries (940 MB)'
+        fetch_file blas.tar.xz "$prefix/libcublas/linux-x86_64/libcublas-linux-x86_64-12.8.4.1-archive.tar.xz" 21718957c2cf000bacd69d36c95708a2319199e39e056f8b4f0f68e3b9f323bb 938651324 || return 1
+        image_status 'Extracting and verifying NVIDIA libraries'
+        temp=$(mktemp -d "$cuda_dir/.stage.XXXXXX") || return 1
+        src=libcublas-linux-x86_64-12.8.4.1-archive/lib
+        xz -dc "$files/blas.tar.xz" | tar -xf - -C "$temp" "$src/libcublas.so.12.8.4.1" "$src/libcublasLt.so.12.8.4.1" || return 1
+        printf '031ce6c2cbfbb9468f040527cab5c599069ce5609e73e28f87503881063eac21  %s\n' "$temp/$src/libcublas.so.12.8.4.1" | sha256sum -c - || return 1
+        printf '10b5e6631cf8115c661eb895ed1533826308b58f7956466f53d236a40c9b622c  %s\n' "$temp/$src/libcublasLt.so.12.8.4.1" | sha256sum -c - || return 1
+        mv "$temp/$src/libcublas.so.12.8.4.1" "$cuda_dir/libcublas.so.12" || return 1
+        mv "$temp/$src/libcublasLt.so.12.8.4.1" "$cuda_dir/libcublasLt.so.12" || return 1
+        rmdir "$temp/$src" "$temp/${src%/*}" "$temp"
+        rm -f "$files/blas.tar.xz"
+    fi
+    chmod 644 "$cuda_dir"/*.so.12 || return 1
+}
+
 start() {
     [ -r "$config" ] || return 0
     mount_store || return 1
-    for file in flux.gguf clip.safetensors t5.gguf vae.safetensors; do
-        [ -f "$files/$file" ] || return 1
-    done
+    selected=flux
+    if [ -r /var/lib/auin/image-key ]; then selected=$(cat /var/lib/auin/image-key); fi
+    select_model "$selected" || return 1
+    [ -f "$files/$file_name" ] || return 1
     engine=/usr/lib/auin/image-engine
-    export LD_LIBRARY_PATH="$engine"
+    if ! provision_cuda; then
+        image_status 'CUDA setup failed. Check NVIDIA driver, disk and internet. Images disabled.'
+        return 1
+    fi
+    export LD_LIBRARY_PATH="$engine:$cuda_dir:$driver_lib"
+    if ! su -s /bin/sh -c 'cd /usr/lib/auin/image-engine && LD_LIBRARY_PATH=.:/var/lib/auin-model-store/image-peer/cuda12:/var/lib/auin-model-store/nvidia/620.85.02/lib ./sd-server --list-devices' auin-model 2>&1 | grep -Eiq '(^|[[:space:]])CUDA0[[:space:]]'; then
+        image_status 'CUDA0 missing from sd-server. Image rendering blocked.'
+        return 1
+    fi
     export GGML_BACKEND_DIR="$engine"
-    start-stop-daemon -S -o -q -b -m -p "$pid" -x "$engine/sd-server" -c auin-model:auin-model -- \
-        --listen-ip 127.0.0.1 --listen-port 7861 --diffusion-model "$files/flux.gguf" \
-        --clip_l "$files/clip.safetensors" --t5xxl "$files/t5.gguf" --vae "$files/vae.safetensors" \
-        --cfg-scale 1.0 --steps 4
+    set -- --backend cuda0 --max-vram 6.5 --listen-ip 127.0.0.1 --listen-port 7861 --cfg-scale "$cfg" --steps "$steps"
+    case "$key" in
+        flux|flux-*) set -- "$@" --diffusion-model "$files/$file_name" --clip_l "$files/clip.safetensors" --t5xxl "$files/t5.gguf" --vae "$files/vae.safetensors" ;;
+        *) set -- "$@" --model "$files/$file_name" ;;
+    esac
+    image_status 'CUDA0 selected. Loading the image checkpoint.'
+    start-stop-daemon -S -o -q -b -m -p "$pid" -x "$engine/sd-server" -c auin-model:auin-model -- "$@" || return 1
+    count=0
+    while [ "$count" -lt 90 ]; do
+        if [ -s "$pid" ] && curl -fsS --max-time 2 http://127.0.0.1:7861/v1/models 2>/dev/null | grep -q sd-cpp-local &&
+            nvidia-smi --query-compute-apps=pid --format=csv,noheader,nounits | grep -Fxq "$(cat "$pid")"; then
+            printf '%s\n' CUDA >/run/auin-image-backend
+            image_status "Ready on CUDA0 · $name"
+            return 0
+        fi
+        count=$((count+1))
+        sleep 2
+    done
+    "$0" stop
+    image_status 'CUDA process check failed. Rendering blocked.'
+    return 1
 }
 
 case "${1:-}" in
     install)
-        install_model || exit 1
+        select_model "${2:-flux}"
+        mkdir /run/auin-image-install || exit 1
+        trap 'rmdir /run/auin-image-install' EXIT
+        mount_store || exit 1
+        provision_cuda || exit 1
+        image_status 'Downloading or verifying the image checkpoint'
+        install_model || { image_status 'Checkpoint download or verification failed'; exit 1; }
         mkdir -p /var/lib/auin
+        old=$(cat /var/lib/auin/image-key 2>/dev/null || printf flux)
+        oldname=$(cat "$config" 2>/dev/null || true)
+        "$0" stop
+        sleep 2
+        printf '%s\n' "$key" > /var/lib/auin/image-key
         printf '%s\n' "$name" > "$config"
-        start
+        if start; then exit 0; fi
+        "$0" stop
+        printf '%s\n' "$old" > /var/lib/auin/image-key
+        if [ -n "$oldname" ]; then printf '%s\n' "$oldname" > "$config"; start; else rm -f "$config"; fi
+        exit 1
         ;;
-    start) start ;;
+    start)
+        mkdir /run/auin-image-install || exit 1
+        trap 'rmdir /run/auin-image-install' EXIT
+        start ;;
     stop)
         [ ! -r "$pid" ] || start-stop-daemon -K -o -q -p "$pid" -x /usr/lib/auin/image-engine/sd-server
-        rm -f "$pid"
+        rm -f "$pid" /run/auin-image-backend
+        image_status 'Image service stopped'
         ;;
     disable) rm -f "$config"; "$0" stop ;;
     status)
+        [ ! -r /run/auin-image-state ] || cat /run/auin-image-state
         if [ -r "$config" ]; then
             if curl -fsS --max-time 2 http://127.0.0.1:7861/v1/models | grep -q sd-cpp-local; then
-                printf '%s\n' 'FLUX.1 Schnell is ready. Sign in as the owner to use it, or enable public sharing for others.'
+                printf '%s\n' 'The selected model is ready. Sign in as the owner to use it, or enable public sharing for others.'
             else
-                printf '%s\n' 'FLUX.1 Schnell is enabled. The engine may still be loading.'
+                printf '%s\n' 'The selected model is enabled. The engine may still be loading.'
             fi
         else
             printf '%s\n' 'Image sharing is off.'

@@ -4,7 +4,7 @@
 <body><header><a href="/" class="wordmark">AUIN</a><nav aria-label="AUIN"><a href="/activate">Device settings</a><a href="/chat.html">AI chat</a></nav></header>
 <main class="online">
 <h1>Install or upgrade AUIN OS</h1>
-<p>AUIN OS runs on 64-bit x86 PCs with UEFI. Inference can run on a CPU. GPU acceleration depends on the card and available drivers.</p>
+<p>AUIN OS runs on 64-bit x86 PCs with UEFI. Text can run on a CPU. Image generation requires an NVIDIA CUDA host. This release targets the desktop RTX 3070.</p>
 <ol>
   <li>Open Windows Setup, select a verified AUIN image, and write it to a USB drive. This erases the USB drive.</li>
   <li>Boot the target PC from that USB. Select its internal drive in the AUIN menu.</li>
@@ -13,8 +13,11 @@
 </ol>
 <p>The model-preserving upgrade needs an upgrade-capable AUIN image and the standard AUIN disk layout. If the existing system partition is too small, the installer stops before writing. Keep your model partition connected when you boot AUIN.</p>
 <p><a href="https://github.com/the-decrypter/auin/releases">Browse AUIN releases</a></p>
+<h2>Software updates</h2>
+<p>AUIN 0.3.7 and older need one USB upgrade. Back up important files first. On 0.3.8, open Software updates in the console or <a href="/activate">My devices</a>. Automatic checks run about six hours apart while the relay is idle. A signed update restarts the device. Switch to manual mode if you want to choose when to restart.</p>
+<p>Updates cover the AUIN relay, console and image model manager. Kernel, driver and boot changes may still need installation media. If a new release fails to check in after reboot, AUIN attempts to return to the previous software. You can also roll back from menu 11.</p>
 <h2 id="image-peers">Share an image model</h2>
-<p>On an image-capable AUIN OS build, press a key and open <strong>Models → Image generation</strong>. Type <code>enable</code> to download FLUX.1 Schnell and its encoders to AUINMODELS. Keep at least 12 GB available for setup and reserve. The bundled engine renders on the CPU. Generation speed depends on memory and processor performance.</p>
+<p>On 0.3.8, open My devices → Software updates and diagnostics. If the NVIDIA driver is missing, choose Prepare NVIDIA driver and allow the PC to restart. Then open Install models → Image generation. Check the model license and disk space, then select Install and activate. Only one image model runs at a time. For local FLUX setup, press a key and open <strong>Models → Image generation</strong>. Type <code>enable</code> to download FLUX.1 Schnell and its encoders to AUINMODELS. Keep at least 16 GB free for standard FLUX setup, the CUDA libraries and working space. Image rendering requires CUDA0 and an active NVIDIA process. If this check fails the PC remains unavailable for image jobs.</p>
 <p>Once the engine is loaded, sign in as the device owner and select the model in <a href="/image.html">Images</a>. To let other signed-in users submit requests, open Guest access, check Share this PC and image generation, then save access in <a href="/activate">Device settings</a>. Prompts and results pass through AUIN’s relay, while the PC generates the image.</p>
-<p>For an existing Windows or Linux PC, use a current AUIN relay and run <a href="https://github.com/leejet/stable-diffusion.cpp/tree/master/examples/server">stable-diffusion.cpp</a> with your image model on <code>127.0.0.1:7861</code>. Set <code>AUIN_IMAGE_MODEL</code> to the model’s display name before launching the relay. Keep the image engine bound to loopback.</p>
+<p>Only managed CUDA hosts are listed for image generation. Older standalone relays can still provide text chat.</p>
 </main></body></html>

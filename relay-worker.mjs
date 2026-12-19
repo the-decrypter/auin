@@ -1,3 +1,4 @@
+import { request as httpRequest } from 'node:http';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { randomBytes } from 'node:crypto';
@@ -6,6 +7,8 @@ import { mkdir, readFile, rename, writeFile, statfs } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 
+const appliance = process.platform==='linux' && process.env.AUIN_MANAGED==='1'
+  ? await import('./manage.mjs') : null;
 const endpoint = 'https://www.skinteractive.online/api/device';
 const ollama = 'http://127.0.0.1:' + Number(process.env.AUIN_OLLAMA_PORT || 11434);
 const directory = process.env.AUIN_DATA_DIR || join(homedir(), '.auin');
@@ -13,7 +16,9 @@ const identity = join(directory, 'relay-token');
 const marker = process.env.AUIN_RELAY_STATUS || join(directory, 'cloud-status.json');
 const imageEndpoint = 'http://127.0.0.1:7861';
 const imageName = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$/;
-const imageSizes = { '1:1': '768x768', '3:2': '768x512', '2:3': '512x768' };
+const imageSizes = process.env.AUIN_IMAGE_RESOLUTION === 'full'
+  ? { '1:1': '768x768', '3:2': '768x512', '2:3': '512x768' }
+  : { '1:1': '512x512', '3:2': '576x384', '2:3': '384x576' };
 await mkdir(directory, { recursive: true, mode: 0o700 });
 const random = length => randomBytes(length).toString('base64url');
 let credential;
@@ -75,6 +80,7 @@ async function pullModel(name) {
 
 async function getImageModel() {
   try {
+    if (appliance && appliance.info().backend !== 'CUDA') return null;
     const name = (process.env.AUIN_IMAGE_MODEL || await readFile(join(directory, 'image-model'), 'utf8')).trim();
     if (!imageName.test(name)) return null;
     const reply = await fetch(imageEndpoint + '/v1/models', { signal: AbortSignal.timeout(2500), redirect: 'error' });
@@ -83,25 +89,56 @@ async function getImageModel() {
   return null;
 }
 
+// sd-server sends its headers only after inference. Use a single absolute
+// deadline instead of fetch's shorter header timeout on this loopback call.
+function renderLocalImage(prompt, size) {
+  return new Promise((resolve, reject) => {
+    const req = httpRequest(imageEndpoint + '/v1/images/generations', {
+      method: 'POST', agent: false, signal: AbortSignal.timeout(600000),
+      headers: { 'content-type': 'application/json' }
+    }, res => {
+      res.on('error', reject);
+      if (res.statusCode !== 200) {
+        reject(new Error('HTTP ' + res.statusCode));
+        res.destroy();
+        return;
+      }
+      const chunks = [];
+      let bytes = 0;
+      res.on('data', chunk => {
+        bytes += chunk.length;
+        if (bytes > 1100000) res.destroy(new Error('oversize'));
+        else chunks.push(chunk);
+      });
+      res.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    });
+    req.on('error', reject);
+    req.end(JSON.stringify({ model: 'sd-cpp-local', prompt, size, n: 1, output_format: 'jpeg', output_compression: 90 }));
+  });
+}
+
 async function runImage(request, model) {
   const { prompt, ratio } = request;
-  if (!model || request.model !== model || typeof prompt !== 'string' || !prompt.trim() || prompt.length > 1500 ||
+  if (!model || request.model !== model || typeof prompt !== 'string' || /<sd_cpp_extra_args/i.test(prompt) || !prompt.trim() || prompt.length > 1500 ||
       !Object.hasOwn(imageSizes, ratio)) return { text: '', error: 'This image model is unavailable on the peer.' };
+  const started = Date.now();
   try {
-    const reply = await fetch(imageEndpoint + '/v1/images/generations', {
-      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10 * 60_000),
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ model: 'sd-cpp-local', prompt, size: imageSizes[ratio], n: 1, output_format: 'jpeg' })
-    });
-    if (!reply.ok) return { text: '', error: 'The peer could not generate that image.' };
-    const image = (await reply.json()).data?.[0]?.b64_json;
+    const result = await renderLocalImage(prompt, imageSizes[ratio]);
+    const image = JSON.parse(result)?.data?.[0]?.b64_json;
     if (typeof image !== 'string' || image.length > 1000000 || !/^\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(image))
       return { text: '', error: 'The peer returned an invalid or oversized image.' };
     return { text: '', image };
-  } catch { return { text: '', error: 'The peer image engine did not finish the request.' }; }
+  } catch (error) {
+    const reason = error.code === 'ABORT_ERR' ? 'render exceeded ten minutes' :
+      error.code === 'ECONNREFUSED' ? 'engine is offline' :
+      error instanceof SyntaxError ? 'invalid engine response' :
+      error.message === 'oversize' ? 'engine response too large' :
+      /^HTTP [0-9]{3}$/.test(error.message) ? error.message : 'engine connection interrupted';
+    return { text: '', error: 'Image failed after ' + Math.round((Date.now()-started)/1000) + ' s (' + reason + ').' };
+  }
 }
 
-async function run(request, models) {
+async function run(request, models, job) {
   if (!request || !models.includes(request.model) || !Array.isArray(request.messages) || request.messages.length > 12) {
     return { text: '', error: 'This model is unavailable on the worker.' };
   }
@@ -111,12 +148,33 @@ async function run(request, models) {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         model: request.model, messages: request.messages.map(({ role, content }) => ({ role, content })),
-        stream: false, keep_alive: '5m', options: { num_ctx: 2048, num_predict: 768 }
+        stream: true, keep_alive: '5m', options: { num_ctx: 2048, num_predict: 768 }
       })
     });
     if (!reply.ok) return { text: '', error: 'The model failed to run.' };
-    const answer = await reply.json();
-    return { text: String(answer.message?.content ?? '').slice(0, 24000) };
+    let text='',thinking='',buffer='',done=false,last=0,upload=null;
+    const decoder=new TextDecoder();
+    const parseLine=line=>{
+      if(!line.trim())return;
+      const data=JSON.parse(line);
+      if(data.error)throw Error();
+      text=(text+(data.message?.content||'')).slice(0,24000);
+      thinking=(thinking+(data.message?.thinking||'')).slice(0,12000);
+      done=!!data.done;
+      if(!done && !upload && Date.now()-last>=850 && (text||thinking)){
+        last=Date.now();
+        upload=exchange('progress',{job,text,thinking}).catch(()=>{}).finally(()=>{upload=null;});
+      }
+    };
+    for await (const chunk of reply.body){
+      buffer+=decoder.decode(chunk,{stream:true});
+      const lines=buffer.split('\n');
+      buffer=lines.pop();
+      for(const line of lines)parseLine(line);
+    }
+    parseLine(buffer+decoder.decode());
+    if(!done)throw Error();
+    return {text,...(thinking?{thinking}:{})};
   } catch { return { text: '', error: 'The worker did not complete the reply.' }; }
 }
 
@@ -152,6 +210,17 @@ async function modelVolumeFree() {
   } catch { return null; }
 }
 
+async function reportResult(job, answer) {
+  // Completion is idempotent. Retry a lost image upload without rendering twice.
+  for (let attempt = 0; ; attempt++) {
+    try { return await exchange('complete', { job, answer }); }
+    catch (error) {
+      if (!answer.image || attempt >= 2) throw error;
+      await wait(1000 * (attempt + 1));
+    }
+  }
+}
+
 let codeExpires = 0;
 let activationCode;
 while (true) {
@@ -159,11 +228,15 @@ while (true) {
     const available = await getModels();
     const models = available ?? [];
     const imageModel = await getImageModel();
+    if(appliance?.due() && !active.size && !await statfs('/run/auin-image-install').then(()=>true,()=>false)){
+      const update=await appliance.manage({command:'install'});
+      if(update.restart){appliance.reboot();await wait(60000);continue;}
+    }
     const gpu = await checkGpu();
     const chatSlots = gpu !== null && [2, 3].includes(wantedSlots) ? wantedSlots : 1;
-    const exclusive = [...active.values()].some(kind => kind === 'model_pull' || kind === 'image');
+    const exclusive = [...active.values()].some(kind => kind === 'model_pull' || kind === 'image' || kind === 'maintenance');
     const modelFreeBytes = await modelVolumeFree();
-    const reply = await exchange('poll', { models, modelFreeBytes, imageModel, modelPull: available !== null, gpuFreeMiB: gpu, chatSlots,
+    const reply = await exchange('poll', { management:appliance?.info(), models, modelFreeBytes, imageModel, modelPull: available !== null, gpuFreeMiB: gpu, chatSlots,
       claim: !exclusive && active.size < chatSlots });
     if (reply.pending || reply.unknown) {
       if (reply.unknown || Date.now() >= codeExpires) {
@@ -175,6 +248,7 @@ while (true) {
     } else if (reply.disabled) {
       await show({ message: 'Website access is disabled by the owner.' });
     } else {
+      appliance?.healthy();
       activationCode = undefined;
       codeExpires = 0;
       await show({ message: imageModel ? 'Ready for image generation in AUIN Online.' :
@@ -182,14 +256,19 @@ while (true) {
       if (reply.job) {
         const kind = reply.request?.kind ?? 'chat';
         active.set(reply.job, kind);
-        const work = kind === 'model_pull' ? pullModel(reply.request.model) :
-          kind === 'image' ? runImage(reply.request, imageModel) : run(reply.request, models);
-        work.then(answer => exchange('complete', { job: reply.job, answer }))
+        const work = kind === 'maintenance' && appliance ?
+          (active.size===1 ? appliance.manage(reply.request) : Promise.resolve({text:'',error:'Device busy.'})) :
+          kind === 'model_pull' ? pullModel(reply.request.model) :
+          kind === 'image' ? runImage(reply.request, imageModel) : run(reply.request, models, reply.job);
+        work.then(async ({restart,...answer}) => {
+          try { await reportResult(reply.job,answer); }
+          finally { if(restart) appliance?.reboot(); }
+        })
           .catch(error => console.error('AUIN could not report a device job:', error.message))
           .finally(() => active.delete(reply.job));
       }
     }
-    await wait(active.size ? 3000 : 12000);
+    await wait(active.size ? 3000 : 5000);
   } catch {
     await show({ message: 'Waiting for the AUIN device service.' });
     await wait(30000);

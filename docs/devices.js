@@ -1,4 +1,5 @@
 import { catalog, guestDownloadable } from './model-catalog.mjs';
+const imageCatalog = await fetch('/image-models.json').then(r=>r.json()).catch(()=>[]);
 const candidates = catalog.flatMap(([, ...models]) => models);
 const el = id => document.getElementById(id);
 const scannedCode = new URLSearchParams(location.hash.slice(1)).get('code');
@@ -168,6 +169,76 @@ async function showDevices() {
         device.imageModel + (online && device.enabled ? ' is online.' : ' was last reported by this PC.') : 'No image engine reported.';
       installer.querySelector('.capacity').textContent = !device.canPull ? 'Online Ollama access is required for installation.' :
         device.modelFreeBytes == null ? 'Disk space unavailable.' : (device.modelFreeBytes/1e9).toFixed(1) + ' GB free';
+      const control = document.createElement('details');
+      control.dataset.device = device.id+'-maintenance';
+      control.open = expanded.has(control.dataset.device);
+      const label = document.createElement('summary');
+      label.textContent = 'Software updates and diagnostics';
+      const hint = document.createElement('p');
+      const tools = document.createElement('div');
+      tools.className = 'owner-actions';
+      const mg = device.management;
+      hint.textContent = mg ? 'AUIN '+mg.version+' · '+(mg.automatic?'Automatic every 6 hours':'Manual updates')+
+        ' · Image backend '+mg.backend+(mg.imageState?' · '+mg.imageState:'')+(mg.last?' · '+mg.last:'') :
+        'Requires a check-in from AUIN 0.3.8 or newer. Use the model-preserving USB upgrade once to enable remote updates.';
+      control.append(label,hint,tools);
+      function command(parent,title,action,warning,model){
+        const button=document.createElement('button'), message=document.createElement('output');
+        button.textContent=title;
+        button.type='button';
+        button.disabled=!online||!device.enabled;
+        button.onclick=async()=>{
+          if(warning && !confirm(warning))return;
+          const session=token;
+          button.disabled=true;
+          message.textContent='Connecting…';
+          try{
+            const job=await exchange('maintenance',{device:device.id,command:action,model:model?.value});
+            if(!job.job)throw Error(job.busy?'Wait for current work to finish.':'Reconnect the device to continue.');
+            message.textContent=action==='image_install'?'Downloading and verifying files. You can leave this page.':'Waiting for the PC…';
+            const deadline=Date.now()+(['image_install','image_start','driver'].includes(action)?7200000:180000);
+            while(token===session && Date.now()<deadline && message.isConnected){
+              await sleep(action==='image_install'?9000:2500);
+              if(token!==session)return;
+              const result=await exchange('result',{device:device.id,job:job.job});
+              if(result.unknown) throw Error('Job expired. Refresh the device status.');
+              if(result.answer){
+                message.textContent=result.answer.error||result.answer.text;
+                if(!result.answer.error)status(result.answer.text+' · Refresh to see the latest device state.');
+                return;
+              }
+            }
+          }catch(error){message.textContent=error.message;}
+          finally{button.disabled=false;}
+        };
+        parent.append(button,message);
+      }
+      if(mg){
+        command(tools,'Check GitHub','check');
+        command(tools,'Update now','install','Install a verified AUIN release if available and automatically reboot?');
+        command(tools,mg.automatic?'Switch to manual':'Enable automatic updates',mg.automatic?'auto_off':'auto_on','Change automatic updates? Automatic installation reboots this PC after updating.');
+        command(tools,'Diagnostics','diagnose');
+        command(tools,'Prepare NVIDIA driver','driver','Download the NVIDIA driver for a supported 3070 and restart this computer?');
+        command(tools,'Restart PC','reboot','Restart this PC now?');
+        const images=installer.querySelector('.image-install');
+        images.replaceChildren();
+        const intro=document.createElement('p');
+        intro.textContent='CUDA required. First setup downloads about 940 MB of NVIDIA libraries. Active model · '+(device.imageModel||'None')+'. Switching keeps the existing files. FLUX variants share about 3.3 GB of additional components.';
+        const select=document.createElement('select');
+        select.setAttribute('aria-label','Image checkpoint');
+        for(const item of imageCatalog)select.add(new Option(item.name+' · '+(mg.installed.includes(item.id)?'On disk':(item.bytes/1e9).toFixed(1)+' GB'),item.id));
+        const source=document.createElement('a');
+        source.textContent='Model details and license';
+        source.target='_blank';source.rel='noopener noreferrer';
+        select.onchange=()=>{source.href='https://huggingface.co/'+imageCatalog.find(m=>m.id===select.value).repo;};
+        images.append(intro,select,source);
+        if(imageCatalog.length){
+          select.onchange();
+          command(images,'Install and activate','image_install','Download or verify this model and switch the active image engine? Check the model license before sharing.',select);
+        }
+        if(mg.backend!=='CUDA')command(images,'Start configured model on CUDA','image_start','Start the selected model? First use downloads about 940 MB of NVIDIA libraries.');
+        command(images,'Stop image service','image_disable','Stop serving images? Downloaded files will be kept.');
+      }
       const download = document.createElement('button');
       download.textContent = 'Install on this PC';
       installer.querySelector('.text-install').append(download);
@@ -348,7 +419,7 @@ async function showDevices() {
         });
         schedule.append(monitor);
       }
-      row.append(line, panel, details, schedule, actions);
+      row.append(line, panel, control, details, schedule, actions);
     }
     return row;
   });
@@ -421,13 +492,20 @@ el('device-chat').addEventListener('submit', async event => {
     el('cloud-prompt').value = '';
     const started = Date.now();
     while (Date.now() - started < 300000 && session === token) {
-      await sleep(Date.now() - started < 20000 ? 1000 : 2500);
+      await sleep(1000);
       if (session !== token) return;
       const result = await exchange('result', { device, job: queued.job });
       status((result.claimed ? 'Generating' : 'Queued') + ' · ' + Math.round((Date.now()-started)/1000) + ' s');
+      if (result.partial) {
+        let live=el('device-live');
+        if(!live){live=document.createElement('article');live.id='device-live';el('cloud-transcript').append(live);}
+        live.textContent=(result.partial.thinking?'Model reasoning\n'+result.partial.thinking+'\n\n':'')+result.partial.text;
+      }
       if (result.unknown) throw new Error('The reply expired or access was disabled.');
       if (result.answer) {
         if (result.answer.error) throw new Error(result.answer.error);
+        el('device-live')?.remove();
+        if(result.answer.thinking)append('Model reasoning',result.answer.thinking);
         append('AUIN', result.answer.text);
         history = [...messages, { role: 'assistant', content: result.answer.text }];
         status('Reply received.');
@@ -444,7 +522,7 @@ try {
   const state = await health.json();
   if (!health.ok || !state.enabled) throw new Error();
   showAccount();
-  setInterval(() => { if (token && !busy && !document.hidden && !document.querySelector('.policy[open], .installer[open], #devices :focus')) showDevices().catch(error => status(error.message)); }, 15000);
+  setInterval(() => { if (token && !busy && !document.hidden && !document.querySelector('#devices details[open], #devices :focus')) showDevices().catch(error => status(error.message)); }, 15000);
 } catch {
   status('Account activation is waiting for setup. Private pairing is available from Online chat.');
 }

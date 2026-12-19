@@ -4,6 +4,13 @@ case "$1" in
         [ ! -r /usr/share/auin/system.img ] || exit 0
         mkdir -p /var/lib/auin
         chmod 700 /var/lib/auin
+        if [ -f /opt/auin/pending ]; then
+            ( sleep 240
+              if [ -f /opt/auin/pending ] && /usr/bin/node /opt/auin/update.mjs rollback | grep -q 'Restart required'; then
+                  reboot
+              fi
+            ) </dev/null >/dev/null 2>&1 &
+        fi
         start-stop-daemon -S -b -m -p /run/auin-relay.pid -x /usr/bin/auin-relay-start
         ;;
     stop)

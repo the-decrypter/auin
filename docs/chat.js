@@ -193,7 +193,7 @@ async function refreshImagePeers() {
     if (models.includes(previous)) select.value = previous;
     select.disabled = models.length === 0;
     el('image-availability').textContent = models.length ? 'Image peer online.' :
-      'No image peer is online. An AUIN device owner needs to enable an image model.';
+      'No CUDA image host is available. Owners can check the NVIDIA driver and active model in My devices.';
     availability();
   } catch (error) { el('image-availability').textContent = error.message; }
 }
@@ -311,7 +311,8 @@ async function createImage(prompt) {
     activeTicket = job;
     if (signal.aborted) { await offload(job); return; }
     if (!job.job) throw new Error('All peers for this model are busy or offline. Try again shortly.');
-    status(model + ' is rendering on a peer. This can take several minutes.');
+    const began = Date.now();
+    status('Waiting for the image host to accept the job…');
     let encoded;
     for (let attempt = 0; attempt < 138; attempt++) {
       await pause(5000);
@@ -320,6 +321,7 @@ async function createImage(prompt) {
       try { result = await exchange('guest_result', { job: job.job }, job.guestToken); }
       catch { continue; }
       signal.throwIfAborted();
+      status((result.claimed ? 'Rendering with ' + model : 'Queued for the image host') + ' · ' + Math.round((Date.now()-began)/1000) + ' s');
       if (result.unknown) throw new Error('The image request expired or the peer stopped sharing.');
       if (result.answer?.error) throw new Error(result.answer.error);
       if (result.answer?.image) { encoded = result.answer.image; break; }
@@ -361,13 +363,13 @@ async function createImage(prompt) {
     availability();
   }
 }
-async function waitForJob(queued, seconds, signal) {
+async function waitForJob(queued, seconds, signal, live) {
   if (!queued.job) throw new Error('No host is available for this request right now.');
   const start = Date.now();
   let failures = 0;
   while (Date.now() - start < seconds * 1000) {
     const elapsed = Date.now() - start;
-    await pause(seconds > 300 ? 5000 : elapsed < 20000 ? 1000 : 2500);
+    await pause(seconds > 300 ? 5000 : elapsed < 120000 ? 900 : 1800);
     signal?.throwIfAborted();
     let result;
     try {
@@ -379,9 +381,11 @@ async function waitForJob(queued, seconds, signal) {
     }
     if (!signal?.aborted && seconds <= 300) status(result.claimed ? 'Generating reply' : 'Queued for pickup');
     signal?.throwIfAborted();
+    if (result.partial && live) live(result.partial);
     if (result.unknown) throw new Error('The request expired or the host stopped sharing.');
     if (result.answer) {
       if (result.answer.error) throw new Error(result.answer.error);
+      if(live)live(result.answer);
       return result.answer.text;
     }
   }
@@ -536,8 +540,28 @@ el('chat').addEventListener('submit', async event => {
         el('usage').textContent = queued.remainingTokens.toLocaleString() + ' estimated guest tokens left today';
         el('usage').hidden = false;
       }
-      const answer = await waitForJob(queued, 300, signal);
+      const live = document.createElement('article');
+      const heading = document.createElement('h2');
+      heading.textContent = name;
+      const notes = document.createElement('details');
+      const summary = document.createElement('summary');
+      summary.textContent = 'Model reasoning';
+      const thinking = document.createElement('p'), response = document.createElement('p');
+      notes.append(summary,thinking);
+      notes.className='chat-source';
+      notes.open = true;
+      live.append(heading,notes,response);
+      let answer;
+      try {
+        answer = await waitForJob(queued, 300, signal, partial => {
+          notes.hidden=!partial.thinking;
+          thinking.textContent=partial.thinking || '';
+          response.textContent=partial.text || '';
+          if(!live.isConnected) el('transcript').append(live);
+        });
+      } finally {live.remove();}
       append(name, answer, true, mode);
+      if (thinking.textContent) el('transcript').lastElementChild.append(notes);
       if (Array.isArray(queued.sources) && queued.sources.length) {
         const row = document.createElement('p');
         row.append('Wikipedia sources: ');

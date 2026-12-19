@@ -81,11 +81,11 @@ gpu_settings() {
         printf 'NVIDIA PCI device %s · ID %s · driver %s\n' "${device##*/}" "$(cat "$device/device")" "${driver##*/}"
     done
     if [ "$found" = no ]; then
-        printf 'No NVIDIA graphics device detected. AUIN can use the CPU.\n'
+        printf 'No NVIDIA device. Image rendering is disabled.\n'
     elif command -v nvidia-smi >/dev/null && nvidia-smi --query-gpu=name,driver_version,memory.total,memory.free --format=csv; then
         printf '\nNVIDIA driver is responding. Loaded models still need enough VRAM.\n'
     else
-        printf '\nNVIDIA compute driver needs attention. AUIN will use the CPU until a compatible driver is installed.\n'
+        printf '\nNVIDIA compute driver needs attention. Images require CUDA and will remain disabled.\n'
     fi
     if [ ! -x /usr/bin/auin-nvidia ]; then
         printf '\nThis image does not include the NVIDIA compute driver setup. Press any key to return.'
@@ -142,7 +142,7 @@ models() {
             4)
                 [ -x /usr/bin/auin-image ] || continue
                 /usr/bin/auin-image status
-                printf 'Type enable to download about 10 GB and accept image jobs, or disable to stop. '
+                printf 'Type enable to download about 11 GB and accept CUDA image jobs, or disable to stop. '
                 IFS= read -r choice
                 case "$choice" in
                     enable) /usr/bin/auin-image install || printf '\nImage setup did not finish. You can retry.\n' ;;
@@ -199,7 +199,7 @@ while :; do
     while :; do
         clear_screen
         printf '\033[33mAUIN\033[0m  /  Device controls\n\n'
-        printf '  1  Hardware\n  2  Network\n  3  Shut down\n  4  Change device name\n  5  Network setup\n  6  Restart\n  7  Website activation\n  8  Models\n  9  Graphics and drivers\n  10 Parallel model jobs\n  0  Hide console\n\n'
+        printf '  1  Hardware\n  2  Network\n  3  Shut down\n  4  Change device name\n  5  Network setup\n  6  Restart\n  7  Website activation\n  8  Models\n  9  Graphics and drivers\n  10 Parallel model jobs\n  11 Software updates\n  0  Hide console\n\n'
         printf 'Choose a number, then press Enter. '
         IFS= read -r choice
         case "$choice" in
@@ -217,6 +217,31 @@ while :; do
             8) models ;;
             9) gpu_settings ;;
             10) model_parallelism ;;
+            11)
+                clear_screen
+                printf 'AUIN software updates · '
+                cat /opt/auin/current/version
+                if [ -f /var/lib/auin/manual-updates ]; then printf '\nManual updates'; else printf '\nAutomatic updates every six hours while idle'; fi
+                printf '\n1 Check GitHub   2 Update and reboot   3 Enable auto   4 Manual only   5 Roll back and reboot\nChoice: '
+                IFS= read -r action
+                case "$action" in
+                    1) /usr/bin/node /opt/auin/update.mjs check || true ;;
+                    2|5)
+                        printf 'This can interrupt running jobs. Type yes to continue: '
+                        IFS= read -r answer
+                        if [ "$answer" = yes ]; then
+                            op=install
+                            if [ "$action" = 5 ]; then op=rollback; fi
+                            result=$(/usr/bin/node /opt/auin/update.mjs "$op" || true)
+                            printf '%s\n' "$result"
+                            if [ "$result" = 'Restart required' ]; then reboot; fi
+                        fi ;;
+                    3) rm -f /var/lib/auin/manual-updates ;;
+                    4) touch /var/lib/auin/manual-updates ;;
+                esac
+                printf 'Press any key to return.'
+                wait_key
+                ;;
             0) break ;;
         esac
     done

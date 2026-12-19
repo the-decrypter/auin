@@ -1,4 +1,6 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
+import imageModels from '../image-models.json' with {type:'json'};
+const imageIds = new Set(imageModels.map(m=>m.id));
 import bulkPlan from '../model-plan.json' with { type: 'json' };
 import { catalog as groupedModels, guestDownloadable } from '../model-catalog.mjs';
 
@@ -6,8 +8,8 @@ const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const token = /^[A-Za-z0-9_-]{43}$/;
 const code = /^[A-Za-z0-9_-]{22}$/;
 const model = /^[A-Za-z0-9_./:-]{1,150}$/;
-const deviceActions = new Set(['begin', 'poll', 'complete']);
-const ownerActions = new Set(['activate', 'list', 'enqueue', 'result', 'toggle', 'remove', 'set_sharing', 'sharing', 'model_pull', 'public_pulls', 'rename', 'clear_pending', 'offload_device', 'weekly_bench', 'bulk_start', 'bulk_stop', 'weekly_start', 'weekly_label', 'generate_image']);
+const deviceActions = new Set(['begin', 'poll', 'complete','progress']);
+const ownerActions = new Set(['maintenance','activate', 'list', 'enqueue', 'result', 'toggle', 'remove', 'set_sharing', 'sharing', 'model_pull', 'public_pulls', 'rename', 'clear_pending', 'offload_device', 'weekly_bench', 'bulk_start', 'bulk_stop', 'weekly_start', 'weekly_label', 'generate_image']);
 const guestActions = new Set(['guest_models', 'image_catalog', 'guest_enqueue', 'guest_result', 'guest_offload', 'guest_catalog', 'guest_pull', 'weekly_results']);
 const tools = {
   code: 'Help with development. For website requests return a fenced html block containing one self-contained HTML page with inline CSS and no dependencies.',
@@ -26,13 +28,21 @@ function validate(action, data) {
     typeof data.model === 'string' && imageName.test(data.model) && ['1:1', '3:2', '2:3'].includes(data.ratio);
   if (action === 'begin') return typeof data.name === 'string' && data.name.length > 0 && data.name.length <= 80 && code.test(data.code);
   if (action === 'activate') return code.test(data.code);
+  if (action === 'progress') return uuid.test(data.job) && typeof data.text==='string' && data.text.length<=24000 &&
+    typeof data.thinking==='string' && data.thinking.length<=12000;
+  if (action === 'poll' && data.management!==undefined) {
+    const m=data.management;
+    if (!m || typeof m.version!=='string' || !/^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(m.version) ||
+      !['CUDA','Off'].includes(m.backend) || (m.imageState!==undefined && (typeof m.imageState!=='string' || m.imageState.length>160)) || typeof m.automatic!=='boolean' || typeof m.last!=='string' ||
+      m.last.length>160 || !Array.isArray(m.installed) || m.installed.length>100 || !m.installed.every(id=>typeof id==='string' && /^[a-z0-9_-]{1,40}$/.test(id))) return false;
+  }
   if (action === 'poll') return (data.claim === undefined || typeof data.claim === 'boolean') &&
     (data.imageModel == null || (typeof data.imageModel === 'string' && imageName.test(data.imageModel))) &&
     (data.chatSlots === undefined || (Number.isInteger(data.chatSlots) && data.chatSlots >= 1 && data.chatSlots <= 3)) &&
     (data.gpuFreeMiB == null || (Number.isInteger(data.gpuFreeMiB) && data.gpuFreeMiB >= 0 && data.gpuFreeMiB <= 1024 * 1024)) &&
     (data.modelFreeBytes == null || (Number.isSafeInteger(data.modelFreeBytes) && data.modelFreeBytes >= 0)) &&
     (data.modelPull === undefined || typeof data.modelPull === 'boolean') && Array.isArray(data.models) && data.models.length <= 256 && data.models.every(name => typeof name === 'string' && model.test(name) && !name.endsWith('-cloud'));
-  if (action === 'complete') return uuid.test(data.job) && data.answer && typeof data.answer.text === 'string' && data.answer.text.length <= 24000 &&
+  if (action === 'complete') return uuid.test(data.job) && data.answer && typeof data.answer.text === 'string' && data.answer.text.length <= 24000 && (data.answer.thinking===undefined || typeof data.answer.thinking==='string' && data.answer.thinking.length<=12000) &&
     (data.answer.image === undefined || (typeof data.answer.image === 'string' && data.answer.image.length <= imageLimit && /^\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(data.answer.image))) &&
     (data.answer.error === undefined || typeof data.answer.error === 'string' && data.answer.error.length <= 200);
   if (action === 'list' || (action === 'guest_models' || action === 'guest_catalog')) return true;
@@ -49,6 +59,8 @@ function validate(action, data) {
           typeof entry.content === 'string' && entry.content.length <= 3000)));
   }
   if (!uuid.test(data.device)) return false;
+  if (action === 'maintenance') return ['diagnose','auto_on','auto_off','check','install','reboot','image_disable','image_start','driver'].includes(data.command) ||
+    (data.command==='image_install' && imageIds.has(data.model));
   if (action === 'set_sharing') return [data.enabled, data.downloads, data.images].every(v => typeof v === 'boolean') &&
     [1,2,3].includes(data.slots) && Array.isArray(data.models) && data.models.length <= 256 && new Set(data.models).size === data.models.length &&
     data.models.every(name => typeof name === 'string' && model.test(name) && !name.endsWith('-cloud'));
@@ -59,7 +71,7 @@ function validate(action, data) {
   if (action === 'result') return uuid.test(data.job);
   if (action === 'toggle' || action === 'sharing' || action === 'public_pulls' || action === 'weekly_bench') return typeof data.enabled === 'boolean';
   const request = data.request;
-  return request && typeof request.model === 'string' && model.test(request.model) &&
+  return request && request.kind === undefined && typeof request.model === 'string' && model.test(request.model) &&
     Array.isArray(request.messages) && request.messages.length > 0 && request.messages.length <= 12 &&
     request.messages.every(message => message && ['user', 'assistant'].includes(message.role) &&
       typeof message.content === 'string' && message.content.length <= 12000) &&
@@ -92,7 +104,7 @@ export default async function handler(req, res) {
   if (req.method === 'GET') return res.status(200).json({ enabled: true });
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed.' });
   const data = req.body;
-  if (!data || typeof data !== 'object' || JSON.stringify(data).length > (data.action === 'complete' ? imageLimit + 40000 : 60000)) return res.status(400).json({ error: 'Invalid request.' });
+  if (!data || typeof data !== 'object' || JSON.stringify(data).length > (data.action === 'complete' ? imageLimit + 180000 : data.action==='progress'?180000:60000)) return res.status(400).json({ error: 'Invalid request.' });
   const action = data.action;
   const credential = (req.headers.authorization || '').match(/^Bearer (\S+)$/)?.[1];
   const auth = async (path, parameters, bearer) => fetch(new URL('/auth/v1/' + path, origin), {
@@ -177,6 +189,7 @@ export default async function handler(req, res) {
       if (!result.ok) return res.status(401).json({ error: 'Sign in again to continue.' });
       actor = (await result.json()).id;
       if (!uuid.test(actor)) return res.status(401).json({ error: 'Invalid account.' });
+      if (action === 'maintenance') input={device:data.device,command:data.command,model:data.command==='image_install'?data.model:null};
       if (action === 'generate_image') {
         guestToken = randomBytes(32).toString('base64url');
         keyHash = digest(guestToken);

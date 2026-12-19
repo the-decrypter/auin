@@ -138,3 +138,5 @@ body[data-space]{padding:0 30px 28px}
   .rail #main-nav a{font-size:.85rem;padding-inline:4px}
   .chat-sidebar #export-chat{order:4}
 }
+
+.image-install{display:grid;gap:12px}.image-install button{justify-self:start}.owner-actions output:empty{display:none}.owner-actions output:not(:empty){flex-basis:100%}.chat-source p{color:var(--muted)}

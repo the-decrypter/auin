@@ -1,5 +1,6 @@
 #!/bin/sh
 [ ! -r /usr/share/auin/system.img ] || exit 0
 case "$1" in
-    start|stop) /usr/bin/auin-image "$1" ;;
+    start) /usr/bin/auin-image start </dev/null >/run/auin-image-start.log 2>&1 & ;;
+    stop) /usr/bin/auin-image stop ;;
 esac

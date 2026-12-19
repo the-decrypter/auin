@@ -14,7 +14,7 @@ Buildroot builds the AUIN root filesystem and Linux kernel directly from source,
 
 The installer recognizes the standard layout with EFI, system, and AUINMODELS partitions on the same disk. The upgrade checks the payload checksum, confirms that both system images fit, and requires typing `upgrade <drive>`. It writes the system and EFI partitions, restores pairing and network settings from the old system, and sets the system partition UUID used by GRUB. Installation leaves the model partition entry and contents untouched. A detected model volume prevents the installer from taking the fresh-install path.
 
-The upgrade requires 512-byte logical sectors and enough space in the existing system and EFI partitions. Automatic rolling updates and recovery after power loss during a system write are separate work. Keep a backup of important data before replacing the system.
+The upgrade requires 512-byte logical sectors and enough space in the existing system and EFI partitions. Power loss during a full system write can still require recovery media. Keep a backup of important data before replacing the system.
 
 [Buildroot manual](https://buildroot.org/downloads/manual/manual.html) · [Linux firmware interface](https://docs.kernel.org/driver-api/firmware/request_firmware.html)
 
@@ -32,3 +32,11 @@ The upgrade requires 512-byte logical sectors and enough space in the existing s
 The site can host the chat interface, public model inventory, and device controls. Inference executes on opted-in PCs. Public registry records can contain participant identifiers and service availability. Activation codes, owner credentials, remote-control keys, and prompts stay off-chain. Use an outbound authenticated device connection so activation doesn't require opening inbound ports. Public visitors can select a model and send a prompt. An activated owner can independently pause public inference, manage models, and request shutdown. A powered-off device can't receive an internet command. Show available acoustic or power controls only for supported hardware and keep firmware temperature protection in effect.
 
 Evaluate hosted virtual machines and Community Browser independently of model access. A VM service needs disposable guests with isolated storage, network access, and resource limits. Community Browser needs its own isolated session, outbound controls that prevent access to private addresses, and per-session quotas. These services need isolation and abuse testing before they appear as public options.
+
+## Signed AUIN software updates from 0.3.8
+
+Use install-image-engine.sh and stage-managed.sh on the Buildroot target after normal provisioning, before creating the installed image and the installer. The updater, trust key and startup wrappers live outside the managed directory. The release package only includes the relay, console, image scripts and catalog. It never contains credentials or model weights.
+
+For each release, pass the release signing key as base64 PKCS8 DER through stdin to `node os/buildroot/sign-update.mjs X.Y.Z auin-update.json`. Publish that exact file on the latest stable GitHub release. The public key is pinned at build time. Keep a protected backup of the signing key. Losing it requires replacing the trust key via installation media.
+
+The signed package must target auin-x64-038 and have a higher numeric version. A staged folder and atomic symlink replacement keep the last working release available. Menu 11 offers local manual checks and rollback. The boot watchdog rolls back on a missed relay check-in and turns automatic updates off. This recovery covers AUIN user-space updates only. It cannot repair damaged hardware or an unbootable disk.

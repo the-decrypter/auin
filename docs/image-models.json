@@ -1,0 +1,222 @@
+[
+  {
+    "id": "flux",
+    "name": "FLUX.1 Schnell",
+    "steps": 4,
+    "cfg": 1,
+    "repo": "city96/FLUX.1-schnell-gguf",
+    "revision": "f495746ed9c5efcf4661f53ef05401dceadc17d2",
+    "file": "flux1-schnell-Q4_0.gguf",
+    "bytes": 6770707360,
+    "sha256": "90a393d3a44bec691c707003f434fdde06064b870bb3c206eb7a4f109b25ff4e"
+  },
+  {
+    "id": "flux-q2_k",
+    "name": "FLUX.1 Schnell Q2_K",
+    "steps": 4,
+    "cfg": 1,
+    "repo": "city96/FLUX.1-schnell-gguf",
+    "revision": "f495746ed9c5efcf4661f53ef05401dceadc17d2",
+    "file": "flux1-schnell-Q2_K.gguf",
+    "bytes": 4010296352,
+    "sha256": "a385011cab7487d5a04785446e59b405ffb642f0de867b4c8f3a7a0a077599b0"
+  },
+  {
+    "id": "flux-q3_k_s",
+    "name": "FLUX.1 Schnell Q3_K_S",
+    "steps": 4,
+    "cfg": 1,
+    "repo": "city96/FLUX.1-schnell-gguf",
+    "revision": "f495746ed9c5efcf4661f53ef05401dceadc17d2",
+    "file": "flux1-schnell-Q3_K_S.gguf",
+    "bytes": 5212210208,
+    "sha256": "da68cf0db4bc71a9a2fb1b357521eb37f04c06c59025ce487d061ec4652905be"
+  },
+  {
+    "id": "flux-q4_k_s",
+    "name": "FLUX.1 Schnell Q4_K_S",
+    "steps": 4,
+    "cfg": 1,
+    "repo": "city96/FLUX.1-schnell-gguf",
+    "revision": "f495746ed9c5efcf4661f53ef05401dceadc17d2",
+    "file": "flux1-schnell-Q4_K_S.gguf",
+    "bytes": 6783943712,
+    "sha256": "4fd16477b3a5296d0cf722c4b92a9fd7f30d09ac7495826e4465d8de9c9fd973"
+  },
+  {
+    "id": "flux-q5_k_s",
+    "name": "FLUX.1 Schnell Q5_K_S",
+    "steps": 4,
+    "cfg": 1,
+    "repo": "city96/FLUX.1-schnell-gguf",
+    "revision": "f495746ed9c5efcf4661f53ef05401dceadc17d2",
+    "file": "flux1-schnell-Q5_K_S.gguf",
+    "bytes": 8263222304,
+    "sha256": "19f63562d9a20d2123288dddd9abb3d5560554e5694ded951aaf6bfafe46b5df"
+  },
+  {
+    "id": "flux-q6_k",
+    "name": "FLUX.1 Schnell Q6_K",
+    "steps": 4,
+    "cfg": 1,
+    "repo": "city96/FLUX.1-schnell-gguf",
+    "revision": "f495746ed9c5efcf4661f53ef05401dceadc17d2",
+    "file": "flux1-schnell-Q6_K.gguf",
+    "bytes": 9834955808,
+    "sha256": "a42fd143cec4d7194da281dc8d23a8fe54b16875a13423c042cb545d1da6fa50"
+  },
+  {
+    "id": "flux-q8_0",
+    "name": "FLUX.1 Schnell Q8_0",
+    "steps": 4,
+    "cfg": 1,
+    "repo": "city96/FLUX.1-schnell-gguf",
+    "revision": "f495746ed9c5efcf4661f53ef05401dceadc17d2",
+    "file": "flux1-schnell-Q8_0.gguf",
+    "bytes": 12687821728,
+    "sha256": "f6694941193b10148dbf1f0f498d4ccd3e9875c127fc53946213b68580c66f10"
+  },
+  {
+    "id": "turbo",
+    "name": "SD Turbo",
+    "steps": 2,
+    "cfg": 1,
+    "repo": "stabilityai/sd-turbo",
+    "revision": "b261bac6fd2cf515557d5d0707481eafa0485ec2",
+    "file": "sd_turbo.safetensors",
+    "bytes": 5214561328,
+    "sha256": "3f067a1b943cf162f2b8f8588f6cf5824bd5b4c7d1d88d87164b9ca123616549"
+  },
+  {
+    "id": "xl-turbo",
+    "name": "SDXL Turbo",
+    "steps": 2,
+    "cfg": 1,
+    "repo": "stabilityai/sdxl-turbo",
+    "revision": "71153311d3dbb46851df1931d3ca6e939de83304",
+    "file": "sd_xl_turbo_1.0_fp16.safetensors",
+    "bytes": 6938081905,
+    "sha256": "e869ac7d6942cb327d68d5ed83a40447aadf20e0c3358d98b2cc9e270db0da26"
+  },
+  {
+    "id": "lightning-2",
+    "name": "SDXL Lightning 2 step",
+    "steps": 2,
+    "cfg": 1,
+    "repo": "ByteDance/SDXL-Lightning",
+    "revision": "c9a24f48e1c025556787b0c58dd67a091ece2e44",
+    "file": "sdxl_lightning_2step.safetensors",
+    "bytes": 6938040682,
+    "sha256": "87e61f60b85d9f1c577bd9053872c7678b7d39f6f52d470081ff6ea3b49ddf98"
+  },
+  {
+    "id": "lightning-4",
+    "name": "SDXL Lightning 4 step",
+    "steps": 4,
+    "cfg": 1,
+    "repo": "ByteDance/SDXL-Lightning",
+    "revision": "c9a24f48e1c025556787b0c58dd67a091ece2e44",
+    "file": "sdxl_lightning_4step.safetensors",
+    "bytes": 6938040682,
+    "sha256": "e0d996ee0013e79d9d3561f50fcafb9a17e3ff07b780358e3b66d67932c4d490"
+  },
+  {
+    "id": "lightning-8",
+    "name": "SDXL Lightning 8 step",
+    "steps": 8,
+    "cfg": 1,
+    "repo": "ByteDance/SDXL-Lightning",
+    "revision": "c9a24f48e1c025556787b0c58dd67a091ece2e44",
+    "file": "sdxl_lightning_8step.safetensors",
+    "bytes": 6938040682,
+    "sha256": "43f0501ac4ffcef84f3fc32a47779f24c181647fa97ef7f5ec4428107d732ae9"
+  },
+  {
+    "id": "sd15",
+    "name": "Stable Diffusion 1.5",
+    "steps": 20,
+    "cfg": 7,
+    "repo": "stable-diffusion-v1-5/stable-diffusion-v1-5",
+    "revision": "451f4fe16113bff5a5d2269ed5ad43b0592e9a14",
+    "file": "v1-5-pruned-emaonly.safetensors",
+    "bytes": 4265146304,
+    "sha256": "6ce0161689b3853acaa03779ec93eafe75a02f4ced659bee03f50797806fa2fa"
+  },
+  {
+    "id": "sdxl",
+    "name": "SDXL Base 1.0",
+    "steps": 20,
+    "cfg": 6,
+    "repo": "stabilityai/stable-diffusion-xl-base-1.0",
+    "revision": "462165984030d82259a11f4367a4eed129e94a7b",
+    "file": "sd_xl_base_1.0.safetensors",
+    "bytes": 6938078334,
+    "sha256": "31e35c80fc4829d14f90153f4c74cd59c90b779f6afe05a74cd6120b893f7e5b"
+  },
+  {
+    "id": "dream",
+    "name": "DreamShaper XL Turbo",
+    "steps": 6,
+    "cfg": 2,
+    "repo": "Lykon/dreamshaper-xl-v2-turbo",
+    "revision": "f70ad5bce436c640d23fc02cd0a6ccc787280b6e",
+    "file": "DreamShaperXL_Turbo_v2_1.safetensors",
+    "bytes": 6939220250,
+    "sha256": "4496b36d48bfd7cfe4e5dbce3485db567bcefa2bef7238d290dbd45612125083"
+  },
+  {
+    "id": "animagine",
+    "name": "Animagine XL 4",
+    "steps": 24,
+    "cfg": 6,
+    "repo": "cagliostrolab/animagine-xl-4.0",
+    "revision": "2b7c1b397761bf5bd3cc42e5b39ec99314a75a96",
+    "file": "animagine-xl-4.0.safetensors",
+    "bytes": 6938434056,
+    "sha256": "1d5b43ff75b6ab598502d4c779d2fbfa3dceca51c60c3b609640a60772333916"
+  },
+  {
+    "id": "juggernaut",
+    "name": "Juggernaut XL 9",
+    "steps": 22,
+    "cfg": 5,
+    "repo": "RunDiffusion/Juggernaut-XL-v9",
+    "revision": "cf419233522daa0b9ea36c3aff98fa2cab1fb0fb",
+    "file": "Juggernaut-XL_v9_RunDiffusionPhoto_v2.safetensors",
+    "bytes": 7105348188,
+    "sha256": "c9e3e68f89b8e38689e1097d4be4573cf308de4e3fd044c64ca697bdb4aa8bca"
+  },
+  {
+    "id": "realvis",
+    "name": "RealVis XL 4",
+    "steps": 22,
+    "cfg": 5,
+    "repo": "SG161222/RealVisXL_V4.0",
+    "revision": "26dfe44930964cd70d0a817b6d1cc945c130e38d",
+    "file": "RealVisXL_V4.0.safetensors",
+    "bytes": 6938040706,
+    "sha256": "912c9dc74f5855175c31a7993f863a043ac8dcc31732b324cd05d75cd7e16844"
+  },
+  {
+    "id": "any",
+    "name": "AnyLoRA",
+    "steps": 20,
+    "cfg": 7,
+    "repo": "Lykon/AnyLoRA",
+    "revision": "5dac4354b7f5d32f140e1f0fbc849e92b744f347",
+    "file": "AnyLoRA_bakedVae_blessed_fp16.safetensors",
+    "bytes": 3455824250,
+    "sha256": "ef49fbb25fa908bb54ded95abf81ef4b0e21fa0a8de56c40c3d62e768ef7e49a"
+  },
+  {
+    "id": "anime",
+    "name": "Anime Mix",
+    "steps": 20,
+    "cfg": 7,
+    "repo": "Lykon/AnyLoRA",
+    "revision": "5dac4354b7f5d32f140e1f0fbc849e92b744f347",
+    "file": "AAM_Anylora_AnimeMix.safetensors",
+    "bytes": 3455824250,
+    "sha256": "354b8c571d3abe963e1520d3b4e0647be519841f4376fc5d16f7f5e7859f7d49"
+  }
+]

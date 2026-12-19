@@ -1,0 +1,13 @@
+import {createPrivateKey,sign} from 'node:crypto';
+import {readFileSync,writeFileSync} from 'node:fs';
+import {validate} from './update.mjs';
+const read=f=>readFileSync(new URL(f,import.meta.url),'utf8').replaceAll('\r','');
+const files={};
+for(const file of ['auin-image','auin-console','recipe.mjs','manage.mjs'])files[file]=read(file);
+files['relay-worker.mjs']=read('../../relay-worker.mjs');
+files['image-models.json']=read('../../docs/image-models.json');
+const body=JSON.stringify({platform:'auin-x64-038',version:process.argv[2],files});
+const key=createPrivateKey({key:Buffer.from(readFileSync(0,'utf8').trim(),'base64'),format:'der',type:'pkcs8'});
+const bundle={body,signature:sign(null,Buffer.from(body),key).toString('base64')};
+if(!validate(bundle,read('update-public.key'),'0.3.7')) throw Error('Invalid version');
+writeFileSync(process.argv[3],JSON.stringify(bundle));
