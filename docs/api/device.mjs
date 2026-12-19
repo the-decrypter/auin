@@ -7,7 +7,7 @@ const token = /^[A-Za-z0-9_-]{43}$/;
 const code = /^[A-Za-z0-9_-]{22}$/;
 const model = /^[A-Za-z0-9_./:-]{1,150}$/;
 const deviceActions = new Set(['begin', 'poll', 'complete']);
-const ownerActions = new Set(['activate', 'list', 'enqueue', 'result', 'toggle', 'remove', 'sharing', 'model_pull', 'public_pulls', 'rename', 'clear_pending', 'offload_device', 'weekly_bench', 'bulk_start', 'bulk_stop', 'weekly_start', 'weekly_label', 'generate_image']);
+const ownerActions = new Set(['activate', 'list', 'enqueue', 'result', 'toggle', 'remove', 'set_sharing', 'sharing', 'model_pull', 'public_pulls', 'rename', 'clear_pending', 'offload_device', 'weekly_bench', 'bulk_start', 'bulk_stop', 'weekly_start', 'weekly_label', 'generate_image']);
 const guestActions = new Set(['guest_models', 'image_catalog', 'guest_enqueue', 'guest_result', 'guest_offload', 'guest_catalog', 'guest_pull', 'weekly_results']);
 const tools = {
   code: 'Help with development. For website requests return a fenced html block containing one self-contained HTML page with inline CSS and no dependencies.',
@@ -49,6 +49,9 @@ function validate(action, data) {
           typeof entry.content === 'string' && entry.content.length <= 3000)));
   }
   if (!uuid.test(data.device)) return false;
+  if (action === 'set_sharing') return [data.enabled, data.downloads, data.images].every(v => typeof v === 'boolean') &&
+    [1,2,3].includes(data.slots) && Array.isArray(data.models) && data.models.length <= 256 && new Set(data.models).size === data.models.length &&
+    data.models.every(name => typeof name === 'string' && model.test(name) && !name.endsWith('-cloud'));
   if (action === 'bulk_start') return data.profile === undefined || Object.hasOwn(planSizes, data.profile);
   if (action === 'remove' || action === 'clear_pending' || action === 'offload_device' || action === 'bulk_stop' || action === 'weekly_start') return true;
   if (action === 'rename' || action === 'weekly_label') return typeof data.name === 'string' && data.name.trim().length > 0 && data.name.length <= 80;
@@ -158,7 +161,7 @@ export default async function handler(req, res) {
             { role: 'user', content: data.prompt.trim() }
           ] } };
         }
-      } else if (action === 'image_catalog' && credential) {
+      } else if (['image_catalog', 'guest_catalog', 'guest_models'].includes(action) && credential) {
         if (credential.length > 8000) return res.status(401).json({ error: 'Sign in again to continue.' });
         const account = await auth('user', undefined, credential);
         if (!account.ok) return res.status(401).json({ error: 'Sign in again to continue.' });

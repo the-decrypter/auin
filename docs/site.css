@@ -88,3 +88,103 @@ footer{padding:0 0 36px;font-size:.9rem}
 .weekly pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .weekly #plan{columns:2;padding-left:1.1em}
 @media(max-width:720px){.weekly #plan{columns:1}}
+
+/* Shared workspace controls */
+:root{background:#151614;--sheet:#1d1f1c;--line:#393c36;--muted:#b2b7ac;--accent:#efb36e}
+body{max-width:1300px;padding-inline:clamp(18px,4vw,52px)}
+header{min-height:72px}
+.wordmark{display:inline-flex;align-items:center;gap:12px;font-size:1.55rem}
+.wordmark:before{content:"";width:15px;height:22px;border-inline:4px solid var(--accent);box-shadow:inset 0 -4px var(--accent);transform:skew(-12deg)}
+nav{gap:20px}
+nav a,footer a{font-weight:500;font-size:.94rem;text-decoration:none;color:var(--muted)}
+nav a:hover,footer a:hover{color:var(--accent);text-decoration:underline}
+button,input,select,textarea,.online button,.online input,.online select,.online textarea{
+  font:inherit;font-size:.94rem;color:inherit;background:var(--sheet);border:1px solid #4b4e47;
+  padding:9px 12px;border-radius:4px;min-height:40px;min-width:0;max-width:100%}
+button,summary{cursor:pointer}
+button:enabled:hover{border-color:var(--accent)}
+button:disabled{opacity:.55;cursor:default}
+button.primary,.online .primary,a.primary,#activate button,#cloud-send{background:var(--accent);color:#22190e;border-color:var(--accent);font-weight:600}
+a.primary{padding:11px 18px;text-decoration:none;border-radius:4px;white-space:nowrap}
+.primary:hover{filter:brightness(1.08)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+input[type=checkbox],.online input[type=checkbox]{width:17px;height:17px;min-height:0;accent-color:var(--accent);flex:none;margin:0}
+[hidden]{display:none!important}
+h1,.weekly h1,.online h1,.chat-main h1{font-size:clamp(1.8rem,3.8vw,2.7rem);letter-spacing:-.045em;max-width:none;line-height:1.12}
+h2,.chat-sidebar summary{letter-spacing:-.02em}
+h2{font-size:1.4rem}
+.dispatch,.work-head,.send-line,.job-line{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.dispatch{padding:52px 0 32px}
+.dispatch p{margin-top:12px;max-width:56ch}
+.inventory{border-block:1px solid var(--line);padding:20px 0}
+.inventory output,.telemetry,#elapsed,#route,#device-count,#usage{font:400 .81rem/1.6 var(--mono);color:var(--muted);overflow-wrap:anywhere}
+#directory{margin-top:12px;max-height:280px;overflow:auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr));gap:0 26px}
+#directory a{display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding:10px 0;text-decoration:none;font: .9rem var(--mono);gap:12px;overflow-wrap:anywhere}
+#directory span{color:var(--muted);font: .88rem "IBM Plex Sans",sans-serif}
+#directory a:hover{text-decoration:underline}
+.install{padding:34px 0 12px}
+.install-row h3{font-size:1.05rem}
+footer{margin-top:32px}
+.chat-shell{min-height:calc(100dvh - 74px)}
+.chat-main{gap:12px;padding:32px clamp(18px,4vw,52px);max-width:880px;width:100%;margin-inline:auto}
+.chat-sidebar{gap:14px;min-width:0}
+.chat-sidebar details{border-top:1px solid var(--line);padding-top:14px;display:block;min-width:0}
+.chat-sidebar details button,.chat-sidebar details output{margin-top:10px;display:block;width:100%}
+.chat-sidebar label,.chat-main label,.chat-sidebar summary{font-size:.94rem}
+.chat-sidebar label,.chat-main label{min-width:0;grid-template-columns:minmax(0,1fr)}
+.chat-sidebar select,.chat-sidebar input:not([type=checkbox]){width:100%}
+.work-head label{display:flex;align-items:center}
+.work-head #mode{width:auto}
+#workspace-help,.job-line,.chat-sidebar output{font-size:.92rem}
+#transcript:empty{display:none}
+#transcript{padding-block:10px}
+#transcript article{padding-block:19px;grid-template-columns:minmax(0,1fr) auto}
+#transcript h2{color:var(--accent);font:.94rem var(--mono)}
+#transcript p,.chat-source{line-height:1.65;min-width:0}
+.job-line{margin-top:auto}
+.chat-main form{margin-top:0;border-top:1px solid var(--line);padding-top:14px;gap:14px}
+.chat-main textarea{font-size:1rem;padding:14px;line-height:1.55}
+#route{margin-right:auto}
+#send{min-width:100px}
+.online{max-width:920px;margin:0 auto}
+.devices-page #account{max-width:440px}
+#activate{display:flex;align-items:end;flex-wrap:wrap;margin-block:18px 38px}
+#activate label{flex:1;min-width:180px}
+#signout{float:right}
+.owner-devices{clear:both}
+.online article.owner-device{border-left:none;border-top:1px solid var(--line);white-space:normal;padding:22px 0;margin:14px 0;border-bottom:0}
+.owner-device h3{display:inline-block;margin-right:20px}
+.owner-device .telemetry{margin:6px 0 18px}
+.owner-device details{margin:0;border-top:1px solid var(--line);padding:14px 0}
+.owner-device summary{font-weight:550}
+.owner-device details[open] summary{margin-bottom:14px;color:var(--accent)}
+.owner-device .owner-actions{margin-top:12px}
+.owner-device .owner-actions button{font-size:.9rem}
+.owner-device .policy label:has(input[type=checkbox]){display:flex;align-items:center;gap:10px;color:inherit}
+.policy .model-rows{max-height:260px;overflow:auto;border-block:1px solid var(--line);padding-block:8px}
+.model-rows label{padding:7px 4px;font:.88rem var(--mono)}
+.model-rows label:hover{background:var(--sheet)}
+.owner-device .policy output,.owner-device .policy form{margin:0}
+.installer label,.installer p{margin-bottom:12px}
+.installer .image-install{max-width:64ch}
+#device-chat{border-top:1px solid var(--line);padding-top:24px}
+#cloud-prompt{min-height:110px}
+.weekly #host-controls{border-block:1px solid var(--line);padding-block:18px}
+.weekly #plan{list-style:none;padding:0;column-gap:32px}
+.weekly #plan li{padding:10px 0;border-top:1px solid var(--line);break-inside:avoid}
+@media(max-width:720px){
+  header{align-items:start;flex-direction:column;gap:12px;padding:16px 0}
+  nav{gap:8px 16px}
+  .dispatch{padding:26px 0}
+  .chat-shell{min-height:0}
+  .chat-main{padding:22px 0}
+  .chat-sidebar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .chat-sidebar details[open],.chat-sidebar label{grid-column:1/-1}
+  .chat-sidebar button{font-size:.86rem}
+  .work-head label{width:100%;justify-content:space-between}
+  .chat-sidebar details{padding-top:8px}
+  input,select,textarea,.online input,.online select{font-size:1rem}
+  .online{padding:24px 0}
+  #signout{float:none}
+  .owner-device h3{display:block}
+}

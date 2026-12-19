@@ -1,6 +1,26 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Activate an AUIN device</title><link rel="stylesheet" href="site.css"><script type="module" src="devices.js"></script></head>
-<body><header><a href="./" class="wordmark">AUIN</a><nav aria-label="AUIN"><a href="/chat.html">Public AI chat</a><a href="/chat.html#preferences">Chat settings</a><a href="/weekly.html">Weekly trials</a><a href="/activate">Device settings</a></nav></header><main class="online">
+<body class="devices-page">
+<template id="policy">
+<details class="policy"><summary>Guest access</summary>
+<form>
+<p>Only selected models are available to other people, including signed-in visitors. New models stay private.</p>
+<label><input type="checkbox" name="enabled"> Share this PC</label>
+<div class="owner-actions"><button type="button" data-all>Select installed</button><button type="button" data-none>Clear selection</button><input type="search" aria-label="Filter models" placeholder="Filter installed models"></div>
+<div class="model-rows"></div>
+<label>Concurrent visitor chats<select name="slots"><option value="1">1 at a time</option><option value="2">Up to 2</option><option value="3">Up to 3</option></select></label>
+<p class="slots-note"></p>
+<label><input type="checkbox" name="downloads"> Allow guests to download approved catalog models using this PC’s disk and bandwidth</label>
+<label>Approve a model before installation<select name="future"></select></label>
+<label><input type="checkbox" name="images"> Let signed-in visitors generate images on this PC</label>
+<output></output><div class="owner-actions"><button class="primary">Save access</button><button type="button" data-discard>Discard changes</button></div>
+</form></details>
+<details class="installer"><summary>Install models</summary>
+<label>Task<select name="task"><option value="text">Chat and narration</option><option value="code">Programming</option><option value="image">Image generation</option><option value="custom">Custom Ollama tag</option></select></label>
+<div class="text-install"><label>Model<select name="pick"></select></label><label hidden>Ollama tag<input name="custom" placeholder="qwen3:4b" maxlength="150"></label>
+<p class="capacity"></p><button type="button" class="fit">Check size and GPU fit</button><output class="fit-result"></output></div>
+<div class="image-install" hidden><p></p><p>On the PC, press a key, open Models → Image generation and type <code>enable</code>. FLUX.1 Schnell needs 12 GB free for setup. Version 0.3.7 requires local installation.</p><a href="/install.html#image-peers">Installation guide</a> · <a href="/chat.html#image">Open image workspace</a></div>
+</details></template><header><a href="./" class="wordmark">AUIN</a><nav aria-label="AUIN"><a href="/chat.html">Chat</a><a href="/chat.html#preferences">Preferences</a><a href="/weekly.html">Weekly trials</a><a href="/activate">Devices</a></nav></header><main class="online">
 <h1 id="page-title">Your devices</h1><output id="device-status" role="status">Checking account access…</output>
 <form id="account" hidden>
 <label>Email<input id="email" type="email" autocomplete="username" required></label>
@@ -13,6 +33,6 @@
 <section aria-labelledby="devices-title" class="owner-devices">
 <div class="owner-heading"><h2 id="devices-title">Connected devices</h2><button id="refresh-devices" type="button">Refresh</button></div>
 <p id="device-count"></p><div id="devices"></div></section>
-<form id="device-chat" hidden><label>Model<select id="cloud-model"></select></label><div id="cloud-transcript" aria-label="Conversation"></div><label>Message<textarea id="cloud-prompt" maxlength="12000" required></textarea></label><button id="cloud-send">Send</button><button type="button" id="cloud-reset">New chat</button></form>
+<form id="device-chat" hidden><h2 id="direct-name">Private chat</h2><label>Model<select id="cloud-model"></select></label><div id="cloud-transcript" aria-label="Conversation"></div><label>Message<textarea id="cloud-prompt" maxlength="12000" required></textarea></label><button id="cloud-send">Send</button><button type="button" id="cloud-reset">New chat</button></form>
 </div>
 </main></body></html>

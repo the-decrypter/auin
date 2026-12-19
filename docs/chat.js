@@ -5,6 +5,42 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const status = value => { el('status').textContent = value; };
 let ready = [];
 let downloads = false;
+let approved = [];
+const known = new Set(catalog.flatMap(([, ...names]) => names));
+function recommend(mode) {
+  const score = name => {
+    const coding = /coder|codellama|codestral|devstral|granite-code/i.test(name);
+    const size = Number(name.match(/:(\d+(?:\.\d+)?)b/i)?.[1] || 4);
+    return (coding === (mode === 'code') ? 100 : 0) - Math.abs(6-size) - (/deepseek-r1|think/i.test(name) ? 12 : 0);
+  };
+  return ready.slice().sort((a,b) => score(b) - score(a))[0] || '';
+}
+function route() {
+  const mode = chooseMode(el('prompt').value);
+  const name = mode === 'image' ? el('image-model').value : el('model').value || recommend(mode);
+  el('route').textContent = name ? (el('model').value && mode !== 'image' ? 'Selected' : 'Automatic') + ' · ' + name : 'No available model';
+  return name;
+}
+let requestedModel = new URLSearchParams(location.search).get('model');
+if (['#image','#code','#audio'].includes(location.hash)) el('mode').value = location.hash.slice(1);
+el('prompt').addEventListener('input', () => availability());
+el('prompt').addEventListener('keydown', event => {
+  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    if (!el('send').disabled) el('chat').requestSubmit();
+  }
+});
+el('reuse').onclick = () => {
+  el('prompt').value = transcript.findLast(entry => entry.label === 'You')?.value || '';
+  el('prompt').focus();
+  availability();
+};
+el('use-model').onclick = () => {
+  el('model').value = el('catalog').value;
+  el('model-library').open = false;
+  el('prompt').focus();
+  availability();
+};
 let busy = false;
 let history = [];
 let transcript = [];
@@ -28,6 +64,7 @@ function workspace() {
   let help = modeHelp[mode];
   if (!account()) help = ['auto', 'chat'].includes(mode) ? modeHelp.chat : 'Sign in to open this workspace.';
   el('workspace-help').textContent = help + ' Prompts are sent to the model host.';
+  el('signin-workspace').hidden = !!account() || ['auto','chat'].includes(mode);
   el('image-settings').hidden = mode !== 'image';
   el('chat-model-choice').hidden = mode === 'image';
   el('compare-choice').hidden = mode === 'image';
@@ -40,8 +77,9 @@ function chooseMode(prompt) {
   const selected = el('mode').value;
   if (selected !== 'auto') return selected;
   if (!account()) return 'chat';
+  if (/\b(?:debug|refactor|javascript|python|typescript|css|sql|html)\b/i.test(prompt)) return 'code';
   if (/\b(?:build|make|create|design|write|fix)\b[\s\S]{0,60}\b(?:website|web page|html|code|script|app)\b/i.test(prompt)) return 'code';
-  if (/\b(?:draw|illustrate|generate|make|create)\b[\s\S]{0,60}\b(?:svg|image|illustration|icon)\b/i.test(prompt)) return 'image';
+  if (/\b(?:draw|illustrate|generate|make|create)\b[\s\S]{0,60}\b(?:image|illustration|icon|picture|photo|portrait|logo)\b/i.test(prompt)) return 'image';
   if (/\b(?:read aloud|voice narration|text to speech|write a narration)\b/i.test(prompt)) return 'audio';
   return 'chat';
 }
@@ -93,7 +131,7 @@ function archiveConversation() {
 function availability() {
   const item = el('catalog').value;
   const installed = ready.includes(item);
-  el('model-status').textContent = !item ? 'Choose a model to see its status.' : installed ? 'Ready on a public host.' :
+  el('model-status').textContent = !item ? 'Choose a model to see its status.' : installed ? 'Available now.' :
     downloads ? 'A host is accepting model download requests.' : 'No host is accepting download requests.';
   el('download').disabled = !item || installed || !downloads || busy || !guestDownloadable(item);
   el('compare').disabled = ready.length < 2 || busy;
@@ -104,9 +142,16 @@ function availability() {
   el('export-chat').disabled = !transcript.length;
   if (item && !installed && !guestDownloadable(item))
     el('model-status').textContent = 'An owner can install this larger model from Device settings.';
-  el('send').disabled = (imageMode ? !el('image-model').value : !el('model').value) || busy ||
+  el('reuse').hidden = busy || imageMode || !transcript.some(entry => entry.label === 'You');
+  el('use-model').disabled = busy || !installed || imageMode;
+  el('community-catalog').hidden = !account();
+  el('download').hidden = installed || !approved.includes(item);
+  el('send').disabled = !route() || busy ||
     (!account() && !['auto', 'chat'].includes(el('mode').value));
   el('mode').disabled = busy;
+  el('model').disabled = busy || !ready.length;
+  el('image-model').disabled = busy || !el('image-model').value;
+  el('send').textContent = chooseMode(el('prompt').value) === 'image' ? 'Generate image' : 'Send';
   el('reset').disabled = busy;
   el('saved-list').disabled = busy;
 }
@@ -126,8 +171,8 @@ async function refreshImagePeers() {
 function renderCatalog() {
   const selected = el('catalog').value;
   const term = el('search').value.trim().toLowerCase();
-  const groups = catalog.flatMap(([company, ...models]) => {
-    const filtered = models.filter(model => (company + ' ' + model).toLowerCase().includes(term));
+  const groups = [...catalog, ['Other', ...ready.filter(n => !known.has(n))]].flatMap(([company, ...models]) => {
+    const filtered = models.filter(model => (ready.includes(model) || approved.includes(model)) && (company + ' ' + model).toLowerCase().includes(term));
     if (!filtered.length) return [];
     const group = document.createElement('optgroup');
     group.label = company;
@@ -141,12 +186,14 @@ function renderCatalog() {
 async function refresh(announce = true) {
   const id = ++refreshId;
   try {
-    const result = await exchange('guest_catalog');
+    const result = await exchange('guest_catalog', {}, account());
     if (id !== refreshId) return;
     ready = result.models.sort();
-    downloads = result.downloads;
-    const selected = el('model').value;
-    el('model').replaceChildren(...ready.map(model => new Option(model, model)));
+    approved = (result.downloadModels || []).filter(n => known.has(n) && guestDownloadable(n));
+    downloads = approved.length > 0;
+    const selected = requestedModel || el('model').value;
+    requestedModel = null;
+    el('model').replaceChildren(new Option('Automatic', ''), ...ready.map(model => new Option(model, model)));
     if (ready.includes(selected)) el('model').value = selected;
     el('model').disabled = !ready.length;
     const second = el('second-model').value;
@@ -154,7 +201,7 @@ async function refresh(announce = true) {
     if (ready.includes(second)) el('second-model').value = second;
     else if (ready.length > 1) el('second-model').selectedIndex = 1;
     renderCatalog();
-    if (announce && !busy) status(ready.length ? 'Choose a model and send a message.' : 'No public models are online right now.');
+    if (announce && !busy && el('mode').value !== 'image') status(ready.length ? 'Ready. Press Enter to send or Shift + Enter for a new line.' : 'No shared text models are online. Owners can select models under Devices → Guest access.');
   } catch (error) { if (announce && !busy) status(error.message); }
 }
 function addWebsitePreview(row, value) {
@@ -183,6 +230,7 @@ function append(label, value, remember = true, mode = 'chat') {
   const row = document.createElement('article');
   const title = document.createElement('h2');
   const content = document.createElement('p');
+  const original = value;
   title.textContent = label;
   content.textContent = value;
   const copy = document.createElement('button');
@@ -193,6 +241,19 @@ function append(label, value, remember = true, mode = 'chat') {
     catch { status('Clipboard unavailable. Select the text to copy.'); }
   });
   row.append(title, copy);
+  const reasoning = label !== 'You' && value.match(/^\s*<think>([\s\S]*?)<\/think>\s*/i);
+  if (reasoning) {
+    const notes = document.createElement('details');
+    const heading = document.createElement('summary');
+    const body = document.createElement('p');
+    heading.textContent = 'Model notes';
+    body.textContent = reasoning[1].trim();
+    notes.className = 'chat-source';
+    notes.append(heading,body);
+    row.append(notes);
+    value = value.slice(reasoning[0].length);
+    content.textContent = value;
+  }
   const preview = label === 'You' ? null : addWebsitePreview(row, value);
   if (preview) {
     const source = document.createElement('details');
@@ -217,7 +278,7 @@ function append(label, value, remember = true, mode = 'chat') {
     row.append(listen);
   }
   el('transcript').append(row);
-  if (remember) { transcript.push({ label, value, mode }); persistTranscript(); row.scrollIntoView({ block: 'nearest' }); }
+  if (remember) { transcript.push({ label, value: original, mode }); persistTranscript(); row.scrollIntoView({ block: 'nearest' }); }
   availability();
 }
 async function createImage(prompt) {
@@ -278,10 +339,21 @@ async function createImage(prompt) {
 }
 async function waitForJob(queued, seconds, signal) {
   if (!queued.job) throw new Error('No host is available for this request right now.');
-  for (let elapsed = 0; elapsed < seconds; elapsed += 5) {
-    await pause(5000);
+  const start = Date.now();
+  let failures = 0;
+  while (Date.now() - start < seconds * 1000) {
+    const elapsed = Date.now() - start;
+    await pause(seconds > 300 ? 5000 : elapsed < 20000 ? 1000 : 2500);
     signal?.throwIfAborted();
-    const result = await exchange('guest_result', { job: queued.job }, queued.guestToken);
+    let result;
+    try {
+      result = await exchange('guest_result', { job: queued.job }, queued.guestToken);
+      failures = 0;
+    } catch (error) {
+      if (++failures >= 3) throw error;
+      continue;
+    }
+    if (!signal?.aborted && seconds <= 300) status(result.claimed ? 'Generating reply' : 'Queued for pickup');
     signal?.throwIfAborted();
     if (result.unknown) throw new Error('The request expired or the host stopped sharing.');
     if (result.answer) {
@@ -291,7 +363,10 @@ async function waitForJob(queued, seconds, signal) {
   }
   throw new Error('The host did not respond in time.');
 }
-el('compare').addEventListener('change', availability);
+el('compare').addEventListener('change', () => {
+  if (el('compare').checked && el('second-model').value === route()) el('second-model').value = ready.find(n => n !== route());
+  availability();
+});
 async function offload(ticket) {
   if (!ticket?.job) return;
   try {
@@ -305,6 +380,7 @@ el('stop-waiting').addEventListener('click', () => {
   void offload(activeTicket);
 });
 el('mode').addEventListener('change', () => {
+  el('model').value = '';
   workspace();
   if (el('mode').value === 'image') void refreshImagePeers();
 });
@@ -392,7 +468,7 @@ el('download').addEventListener('click', async () => {
 });
 el('chat').addEventListener('submit', async event => {
   event.preventDefault();
-  const prompt = el('prompt').value.trim(), model = el('model').value;
+  const prompt = el('prompt').value.trim(), model = route();
   if (!prompt || busy) return;
   const mode = chooseMode(prompt);
   if (mode === 'image') {
@@ -401,13 +477,19 @@ el('chat').addEventListener('submit', async event => {
     return;
   }
   if (!model) return;
-  const second = el('compare').checked && ready.length > 1 ? el('second-model').value : null;
-  if (second === model) { status('Choose a different comparison model.'); return; }
+  let second = el('compare').checked && ready.length > 1 ? el('second-model').value : null;
+  if (second === model && !el('model').value) {
+    second = ready.find(n => n !== model);
+    el('second-model').value = second;
+  }
+  if (second === model) { status('Choose a different comparison model.'); el('second-model').focus(); return; }
   const models = second ? [model, second] : [model];
   operation = new AbortController();
   const signal = operation.signal;
   busy = true;
   availability();
+  const started = Date.now();
+  const clock = setInterval(() => { el('elapsed').textContent = Math.floor((Date.now()-started)/1000) + ' s'; }, 1000);
   status(second ? 'Running ' + model + ' first…' : 'Waiting for ' + model + '…');
   append('You', prompt);
   el('prompt').value = '';
@@ -445,17 +527,21 @@ el('chat').addEventListener('submit', async event => {
       }
       activeTicket = null;
     }
-    status(second ? 'Comparison complete.' : 'Reply received.');
+    status((second ? 'Comparison complete' : 'Reply received') + ' · ' + ((Date.now()-started)/1000).toFixed(1) + ' s');
   } catch (error) {
     if (error.name !== 'AbortError') status(error.message);
   }
-  finally { operation = null; activeTicket = null; busy = false; availability(); }
+  finally {
+    clearInterval(clock);
+    el('elapsed').textContent = '';
+    operation = null; activeTicket = null; busy = false; availability();
+  }
 });
 workspace();
 refreshImagePeers();
 renderCatalog();
 refresh();
-setInterval(() => { if (!document.hidden && !busy) { refresh(false); if (el('mode').value === 'image') refreshImagePeers(); } }, 20000);
+setInterval(() => { if (!document.hidden && !busy) { refresh(false); if (['auto','image'].includes(el('mode').value)) refreshImagePeers(); } }, 20000);
 
 let registryPage = 1;
 let registryTerm = '';

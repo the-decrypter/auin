@@ -1,3 +1,5 @@
+import { catalog, guestDownloadable } from './model-catalog.mjs';
+const candidates = catalog.flatMap(([, ...models]) => models);
 const el = id => document.getElementById(id);
 const scannedCode = new URLSearchParams(location.hash.slice(1)).get('code');
 const hasScannedCode = /^[A-Za-z0-9_-]{22}$/.test(scannedCode ?? '');
@@ -39,6 +41,8 @@ function signOut() {
   token = null;
   current = undefined;
   resetChat();
+  el('devices').replaceChildren();
+  el('device-chat').hidden = true;
   sessionStorage.removeItem('auin-session');
   sessionStorage.removeItem('auin-refresh');
   el('manage').hidden = true;
@@ -55,7 +59,9 @@ function append(label, content) {
   return text;
 }
 async function showDevices() {
+  const session = token;
   const devices = await exchange('list');
+  if (!session || token !== session) return;
   const expanded = new Set([...el('devices').querySelectorAll('details[open]')].map(item => item.dataset.device));
   const countReady = devices.filter(device => device.ready).length;
   el('device-count').textContent = devices.length + (devices.length === 1 ? ' device' : ' devices') + ' · ' + countReady + ' ready';
@@ -69,10 +75,11 @@ async function showDevices() {
     const choose = document.createElement('button');
     choose.textContent = 'Use this device';
     choose.disabled = !device.ready || busy;
-    choose.addEventListener('click', () => selectDevice(device));
+    choose.addEventListener('click', () => { selectDevice(device); el('cloud-prompt').focus(); });
     const toggle = document.createElement('button');
     toggle.textContent = device.enabled ? 'Disable' : 'Enable';
     toggle.addEventListener('click', async () => {
+      if (device.enabled && !confirm('Disable this device and discard all queued jobs and outstanding replies?')) return;
       try { await exchange('toggle', { device: device.id, enabled: !device.enabled }); await showDevices(); }
       catch (error) { status(error.message); }
     });
@@ -99,29 +106,107 @@ async function showDevices() {
       }
     });
     if (!chatView) {
-      const sharing = document.createElement('button');
-      sharing.textContent = device.publicChat ? 'Stop public chat' : 'Allow public chat';
-      sharing.addEventListener('click', async () => {
-        if (!device.publicChat && !confirm('Let signed-out visitors send prompts to models on this device?')) return;
-        sharing.disabled = true;
+      const panel = el('policy').content.cloneNode(true);
+      const policy = panel.querySelector('.policy'), installer = panel.querySelector('.installer');
+      for (const section of [policy, installer]) {
+        section.dataset.device = device.id + '-' + section.className;
+        section.open = expanded.has(section.dataset.device);
+      }
+      const form = policy.querySelector('form'), fields = form.elements;
+      const selected = new Set(device.sharedModels || []);
+      fields.enabled.checked = device.publicChat;
+      fields.slots.value = String(device.visitorSlots || 1);
+      form.querySelector('.slots-note').textContent = 'This PC reports ' + (device.chatSlots || 1) + ' total chat slots. The lower limit applies.';
+      fields.images.checked = device.publicImages;
+      fields.downloads.checked = device.publicPulls;
+      const filter = form.querySelector('[type=search]');
+      const report = () => {
+        const count = device.models.filter(name => selected.has(name)).length;
+        form.querySelector('output').textContent = !fields.enabled.checked ? 'Private access only' :
+          count + ' of ' + device.models.length + ' installed models shared when online' +
+          (fields.images.checked ? ' · Images enabled' : '') + (fields.downloads.checked ? ' · Approved downloads enabled' : '');
+      };
+      function rows() {
+        const names = [...new Set([...device.models, ...(device.sharedModels || []), ...selected])].sort();
+        const list = form.querySelector('.model-rows');
+        list.replaceChildren();
+        for (const name of names.filter(n => n.toLowerCase().includes(filter.value.toLowerCase()))) {
+          const label = document.createElement('label'), check = document.createElement('input');
+          check.type = 'checkbox';
+          check.checked = selected.has(name);
+          check.onchange = () => { if (check.checked) selected.add(name); else selected.delete(name); report(); };
+          label.append(check, name + (device.models.includes(name) ? '' : ' · Not installed'));
+          list.append(label);
+        }
+        if (!list.children.length) list.textContent = 'No matching models';
+        fields.future.replaceChildren(new Option('Choose a catalog model…',''), ...candidates.filter(n => guestDownloadable(n) && !names.includes(n)).map(n => new Option(n,n)));
+        report();
+      }
+      rows();
+      filter.oninput = rows;
+      fields.future.onchange = () => { if (fields.future.value) selected.add(fields.future.value); filter.value = ''; rows(); };
+      form.onchange = report;
+      form.querySelector('[data-all]').onclick = () => { device.models.forEach(n => selected.add(n)); rows(); };
+      form.querySelector('[data-none]').onclick = () => { selected.clear(); rows(); };
+      form.querySelector('[data-discard]').onclick = () => showDevices().catch(e => status(e.message));
+      form.onsubmit = async event => {
+        event.preventDefault();
+        const output = form.querySelector('output');
+        if (selected.size > 256) { output.textContent = 'Select at most 256 models.'; return; }
         try {
-          const reply = await exchange('sharing', { device: device.id, enabled: !device.publicChat });
-          if (reply.unknown) throw new Error('That device is no longer registered to your account.');
+          output.textContent = 'Saving…';
+          const result = await exchange('set_sharing',{device:device.id, enabled:fields.enabled.checked,
+            slots:Number(fields.slots.value), images:fields.images.checked, downloads:fields.downloads.checked, models:[...selected]});
+          if (!result.saved) throw Error('Access could not be saved.');
           await showDevices();
-          status(device.publicChat ? 'Public chat stopped.' : 'Public chat enabled. The device appears when a local model is online.');
-        } catch (error) { status(error.message); sharing.disabled = false; }
-      });
+          status('Access saved for ' + device.name + '.');
+        } catch (error) { output.textContent = error.message; }
+      };
+      const task = installer.querySelector('[name=task]'), pick = installer.querySelector('[name=pick]');
+      const custom = installer.querySelector('[name=custom]');
+      installer.querySelector('.image-install p').textContent = device.imageModel ?
+        device.imageModel + (online && device.enabled ? ' is online.' : ' was last reported by this PC.') : 'No image engine reported.';
+      installer.querySelector('.capacity').textContent = !device.canPull ? 'Online Ollama access is required for installation.' :
+        device.modelFreeBytes == null ? 'Disk space unavailable.' : (device.modelFreeBytes/1e9).toFixed(1) + ' GB free';
       const download = document.createElement('button');
-      download.textContent = 'Download model';
+      download.textContent = 'Install on this PC';
+      installer.querySelector('.text-install').append(download);
+      const fit = installer.querySelector('.fit-result');
+      const chosen = () => task.value === 'custom' ? custom.value.trim() : pick.value;
+      pick.onchange = custom.oninput = () => { fit.textContent = ''; };
+      installer.querySelector('.fit').onclick = async () => {
+        const name = chosen();
+        if (!name) { fit.textContent = 'Choose a model first.'; return; }
+        fit.textContent = 'Checking the registry…';
+        try {
+          const response = await fetch('/api/ollama-catalog?mode=size&q=' + encodeURIComponent(name.includes(':') ? name : name + ':latest'));
+          const {bytes} = await response.json();
+          if (!response.ok || !bytes) throw Error();
+          if (chosen() !== name) return;
+          const disk = device.modelFreeBytes == null ? 'Storage unknown.' : bytes > device.modelFreeBytes ?
+            'Full download exceeds reported free space.' : 'Fits reported free space.';
+          const gpu = device.gpuFreeMiB == null ? 'GPU memory unknown.' :
+            bytes/1048576 + 1024 > device.gpuFreeMiB ? 'May need CPU offload.' : 'Likely fits GPU memory with a short context.';
+          fit.textContent = 'Estimated ' + (bytes/1e9).toFixed(2) + ' GB. ' + disk + ' ' + gpu;
+        } catch { if (chosen() === name) fit.textContent = 'Size unavailable for this version.'; }
+      };
+      task.onchange = () => {
+        fit.textContent = '';
+        installer.querySelector('.image-install').hidden = task.value !== 'image';
+        installer.querySelector('.text-install').hidden = task.value === 'image';
+        custom.parentElement.hidden = task.value !== 'custom';
+        pick.parentElement.hidden = !custom.parentElement.hidden;
+        const names = candidates.filter(n => /code|devstral/i.test(n) === (task.value === 'code') && !device.models.includes(n));
+        pick.replaceChildren(...names.map(n => new Option(n,n)));
+      };
+      task.onchange();
       download.disabled = !device.canPull || busy;
       download.addEventListener('click', async () => {
         if (busy) return;
-        const name = prompt('Ollama model name', 'qwen3:0.6b')?.trim();
+        const name = chosen();
         if (!name) return;
         const session = token;
-        busy = true;
         download.disabled = true;
-        el('cloud-send').disabled = true;
         try {
           const reply = await exchange('model_pull', { device: device.id, model: name });
           if (!reply.job) throw new Error(reply.busy ? 'The device is busy.' : 'The device is offline or Ollama is not running.');
@@ -139,19 +224,7 @@ async function showDevices() {
           }
           if (session === token) throw new Error('The device did not finish the model download in time.');
         } catch (error) { status(error.message); }
-        finally { busy = false; el('cloud-send').disabled = false; download.disabled = false; }
-      });
-      const guestDownloads = document.createElement('button');
-      guestDownloads.textContent = device.publicPulls ? 'Stop guest downloads' : 'Allow guest downloads';
-      guestDownloads.addEventListener('click', async () => {
-        if (!device.publicPulls && !confirm('Let visitors request catalog model downloads on this device? Downloads use your storage and internet connection.')) return;
-        guestDownloads.disabled = true;
-        try {
-          const reply = await exchange('public_pulls', { device: device.id, enabled: !device.publicPulls });
-          if (reply.unknown) throw new Error('That device is no longer registered to your account.');
-          await showDevices();
-          status(device.publicPulls ? 'New guest downloads are disabled.' : 'Guest downloads enabled for public chat.');
-        } catch (error) { status(error.message); guestDownloads.disabled = false; }
+        finally { download.disabled = false; }
       });
       const rename = document.createElement('button');
       rename.textContent = 'Rename';
@@ -246,7 +319,26 @@ async function showDevices() {
           status('Plan paused. The current download can finish.');
         } catch (error) { status(error.message); bulk.disabled = false; }
       });
-      actions.append(toggle, sharing, guestDownloads, download, bulk, rename, clear, weekly, remove);
+      const drain = document.createElement('button');
+      drain.textContent = 'Clear waiting jobs';
+      drain.disabled = !device.pendingJobs;
+      drain.onclick = async () => {
+        if (!confirm('Cancel waiting jobs on this PC? Running jobs will finish.')) return;
+        try {
+          const result = await exchange('clear_pending',{device:device.id});
+          await showDevices();
+          status(result.cleared + ' waiting jobs cleared.');
+        } catch (error) { status(error.message); }
+      };
+      const line = document.createElement('p');
+      line.className = 'telemetry';
+      line.textContent = device.models.length + ' installed · ' +
+        (device.publicChat ? device.models.filter(n => selected.has(n)).length + ' shared' : 'Private') +
+        ' · ' + device.runningJobs + ' running · ' + device.pendingJobs + ' waiting';
+      const schedule = document.createElement('div');
+      schedule.className = 'owner-actions';
+      schedule.append(bulk, weekly);
+      actions.append(rename, drain, toggle, clear, remove);
       if (activePlan) {
         const monitor = document.createElement('button');
         monitor.textContent = 'Open download status';
@@ -254,9 +346,9 @@ async function showDevices() {
           const page = '/model-downloads.html?device=' + encodeURIComponent(device.id);
           if (!window.open(page, '_blank')) location.assign(page);
         });
-        actions.append(monitor);
+        schedule.append(monitor);
       }
-      row.append(details, actions);
+      row.append(line, panel, details, schedule, actions);
     }
     return row;
   });
@@ -265,13 +357,14 @@ async function showDevices() {
   if (selected && !selected.ready && !busy) el('device-chat').hidden = true;
   if (!busy && (!selected || !selected.ready)) {
     const ready = devices.find(device => device.ready);
-    if (ready) selectDevice(ready);
+    if (ready && chatView) selectDevice(ready);
   }
   if (!busy) status(activateNotice || (devices.some(device => device.ready) ? 'A device is ready.' : (chatView ? 'No device is ready. Open Device settings to activate a PC, then load a model.' : 'No device is ready. Enter the activation code shown on your AUIN PC.')));
 }
 function selectDevice(device) {
   if (current !== device.id) resetChat();
   current = device.id;
+  el('direct-name').textContent = 'Private chat · ' + device.name;
   el('cloud-model').replaceChildren(...device.models.map(name => new Option(name, name)));
   el('device-chat').hidden = false;
 }
@@ -324,10 +417,12 @@ el('device-chat').addEventListener('submit', async event => {
     if (!queued.job) throw new Error(queued.busy ? 'That device is already generating.' : 'This device went offline.');
     append('You', text);
     el('cloud-prompt').value = '';
-    for (let attempt = 0; attempt < 75 && session === token; attempt++) {
-      await sleep(4000);
+    const started = Date.now();
+    while (Date.now() - started < 300000 && session === token) {
+      await sleep(Date.now() - started < 20000 ? 1000 : 2500);
       if (session !== token) return;
       const result = await exchange('result', { device, job: queued.job });
+      status((result.claimed ? 'Generating' : 'Queued') + ' · ' + Math.round((Date.now()-started)/1000) + ' s');
       if (result.unknown) throw new Error('The reply expired or access was disabled.');
       if (result.answer) {
         if (result.answer.error) throw new Error(result.answer.error);
@@ -347,7 +442,7 @@ try {
   const state = await health.json();
   if (!health.ok || !state.enabled) throw new Error();
   showAccount();
-  setInterval(() => { if (token && !busy && !document.hidden) showDevices().catch(error => status(error.message)); }, 15000);
+  setInterval(() => { if (token && !busy && !document.hidden && !document.querySelector('.policy[open], .installer[open], #devices :focus')) showDevices().catch(error => status(error.message)); }, 15000);
 } catch {
   status('Account activation is waiting for setup. Private pairing is available from Online chat.');
 }
