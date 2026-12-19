@@ -1,6 +1,11 @@
 name: Build standalone AUIN OS preview
 on:
   workflow_dispatch:
+    inputs:
+      nvidia:
+        description: Build optional RTX 3070 open kernel modules
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -20,6 +25,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential rsync cpio unzip bc file wget libncurses-dev python3 qemu-system-x86 ovmf
       - name: Build project-owned Linux disk image
+        env:
+          AUIN_BUILD_NVIDIA: ${{ inputs.nvidia }}
         run: |
           curl -fsSLO --retry 3 https://buildroot.org/downloads/buildroot-2025.02.21.tar.xz
           tar -xf buildroot-2025.02.21.tar.xz
@@ -116,6 +123,11 @@ jobs:
           OS_RELEASE
           EOF
           export AUIN_ROOT="$GITHUB_WORKSPACE"
+          if [ "$AUIN_BUILD_NVIDIA" = true ]; then
+            install -Dm755 "$AUIN_ROOT/os/buildroot/auin-nvidia" output/target/usr/bin/auin-nvidia
+            install -Dm755 "$AUIN_ROOT/os/buildroot/auin-nvidia-smi" output/target/usr/bin/nvidia-smi
+            install -Dm755 "$AUIN_ROOT/os/buildroot/S90auin-nvidia" output/target/etc/init.d/S90auin-nvidia
+          fi
           export AUIN_CONSOLE="$GITHUB_WORKSPACE/os/buildroot/auin-console"
           export AUIN_INSTALLER="$GITHUB_WORKSPACE/os/buildroot/auin-install"
           cat >> board/pc/post-build.sh <<'EOF'
@@ -131,6 +143,11 @@ jobs:
           install -Dm644 "$AUIN_ROOT/relay-worker.mjs" "$TARGET_DIR/usr/lib/auin/relay-worker.mjs"
           EOF
           make -j"$(nproc)"
+          if [ "$AUIN_BUILD_NVIDIA" = true ]; then
+            mkdir -p "$RUNNER_TEMP/auin-nvidia"
+            bash "$AUIN_ROOT/os/buildroot/build-nvidia-modules.sh" "$PWD" "$RUNNER_TEMP/auin-nvidia"
+            make -j"$(nproc)"
+          fi
           install -Dm644 output/images/disk.img output/target/usr/share/auin/system.img
           sha256sum output/images/disk.img > output/target/usr/share/auin/system.img.sha256
           stat -c %s output/images/disk.img > output/target/usr/share/auin/system.img.size
