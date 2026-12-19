@@ -1,0 +1,7 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Model downloads · AUIN</title><link rel="stylesheet" href="/site.css"><script type="module" src="/model-downloads.js"></script></head>
+<body><header><a href="/" class="wordmark">AUIN</a><nav><a href="/activate">Device settings</a><a href="/chat.html">Public AI chat</a></nav></header>
+<main class="online"><h1>Model downloads</h1><p id="device"></p><p id="status" role="status">Opening download queue…</p>
+<form id="start" hidden><label>Available model storage (GB)<input id="space" type="number" min="35" step="0.1" required></label><p>Enter free space on AUINMODELS. AUIN sets aside 32 GiB. Keep this page open to send the next download.</p><button>Start downloads</button></form>
+<p><button id="pause" hidden></button> <button id="retry" hidden>Retry model</button></p>
+<h2>3070 model plan</h2><p id="counts"></p><ul id="models"></ul></main></body></html>
