@@ -243,7 +243,7 @@ internal sealed class IsoSetup : Form
             {
                 string path = dialog.FileName;
                 string name = Path.GetFileName(path);
-                if (name != StandaloneImage && name != PreviewImage && name != Image)
+                if (name != UniversalImage && name != StandaloneImage && name != PreviewImage && name != Image)
                     throw new IOException("Select an original AUIN setup image.");
                 string checksum = File.ReadAllText(path + ".sha256");
                 var match = Regex.Match(checksum, @"\A([a-fA-F0-9]{64})[ \t]+\*?" + Regex.Escape(name) + @"\s*\z");
