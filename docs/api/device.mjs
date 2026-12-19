@@ -1,19 +1,20 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import bulkPlan from '../model-plan.json' with { type: 'json' };
 import { catalog as groupedModels, guestDownloadable } from '../model-catalog.mjs';
+import { generateImage } from 'ai';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const token = /^[A-Za-z0-9_-]{43}$/;
 const code = /^[A-Za-z0-9_-]{22}$/;
 const model = /^[A-Za-z0-9_./:-]{1,150}$/;
 const deviceActions = new Set(['begin', 'poll', 'complete']);
-const ownerActions = new Set(['activate', 'list', 'enqueue', 'result', 'toggle', 'remove', 'sharing', 'model_pull', 'public_pulls', 'rename', 'clear_pending', 'offload_device', 'weekly_bench', 'bulk_start', 'bulk_stop', 'weekly_start', 'weekly_label']);
+const ownerActions = new Set(['activate', 'list', 'enqueue', 'result', 'toggle', 'remove', 'sharing', 'model_pull', 'public_pulls', 'rename', 'clear_pending', 'offload_device', 'weekly_bench', 'bulk_start', 'bulk_stop', 'weekly_start', 'weekly_label', 'generate_image']);
 const guestActions = new Set(['guest_models', 'guest_enqueue', 'guest_result', 'guest_offload', 'guest_catalog', 'guest_pull', 'weekly_results']);
 const tools = {
   code: 'Help with development. For website requests return a fenced html block containing one self-contained HTML page with inline CSS and no dependencies.',
-  image: 'Create an original vector illustration as a single fenced svg block. Return a standalone SVG with a viewBox and inline shapes, no external references, scripts or embedded HTML.',
   audio: 'Write a narration ready to speak. Return only the spoken words. Use natural punctuation and no formatting.'
 };
+const imageModels = { fast: 'bfl/flux-3-image-klein', quality: 'bfl/flux-3.1-image' };
 const catalog = new Set(groupedModels.flatMap(([, ...models]) => models));
 const planSizes = { light: 1200000000, balanced: 3500000000, larger: 6000000000 };
 const languages = new Map(Object.entries({ en: 'English', de: 'German', es: 'Spanish', fr: 'French', pt: 'Portuguese', it: 'Italian', zh: 'Chinese', ja: 'Japanese', ko: 'Korean' }));
@@ -21,6 +22,8 @@ const digest = value => createHash('sha256').update(value).digest('hex');
 
 function validate(action, data) {
   if (action === 'weekly_results') return true;
+  if (action === 'generate_image') return typeof data.prompt === 'string' && data.prompt.trim().length > 0 && data.prompt.length <= 1500 &&
+    typeof data.model === 'string' && Object.hasOwn(imageModels, data.model) && ['1:1', '3:2', '2:3'].includes(data.ratio);
   if (action === 'begin') return typeof data.name === 'string' && data.name.length > 0 && data.name.length <= 80 && code.test(data.code);
   if (action === 'activate') return code.test(data.code);
   if (action === 'poll') return (data.claim === undefined || typeof data.claim === 'boolean') &&
@@ -163,6 +166,7 @@ export default async function handler(req, res) {
       if (!result.ok) return res.status(401).json({ error: 'Sign in again to continue.' });
       actor = (await result.json()).id;
       if (!uuid.test(actor)) return res.status(401).json({ error: 'Invalid account.' });
+      if (action === 'generate_image') input = {};
       if (action === 'bulk_start') {
         const maxBytes = planSizes[data.profile] ?? Infinity;
         input = { device: data.device, models: bulkPlan.models.filter(item => item.bytes <= maxBytes) };
@@ -173,10 +177,33 @@ export default async function handler(req, res) {
     const response = await fetch(new URL('/rest/v1/rpc/auin_exchange', origin), {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
       headers: { apikey: secret, ...(secret.startsWith('sb_secret_') ? {} : { Authorization: 'Bearer ' + secret }), 'content-type': 'application/json' },
-      body: JSON.stringify({ action, actor, key_hash: keyHash, input })
+      body: JSON.stringify({ action: action === 'generate_image' ? 'reserve_image' : action, actor, key_hash: keyHash, input })
     });
     if (!response.ok) return res.status(502).json({ error: 'Device service is unavailable.' });
     const result = await response.json();
+    if (action === 'generate_image') {
+      if (result.dailyLimit || result.monthlyLimit) {
+        return res.status(429).json({ error: result.dailyLimit ? 'You have used your five image requests today. Try again after midnight UTC.' :
+          'The community image allowance is used up for this month.' });
+      }
+      if (!result.reserved) return res.status(503).json({ error: 'Image generation is temporarily unavailable.' });
+      try {
+        const { image } = await generateImage({
+          model: imageModels[data.model], prompt: data.prompt.trim(), aspectRatio: data.ratio,
+          maxRetries: 0, abortSignal: AbortSignal.timeout(43000)
+        });
+        if (!['image/jpeg', 'image/png', 'image/webp'].includes(image.mediaType) || image.uint8Array.length > 4_000_000)
+          return res.status(502).json({ error: 'The image model returned an unsupported file. Try a simpler prompt.' });
+        res.setHeader('Content-Type', image.mediaType);
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('X-Image-Requests-Left', String(result.remaining));
+        return res.status(200).send(Buffer.from(image.uint8Array));
+      } catch (error) {
+        if ([402, 429].includes(error.statusCode)) return res.status(503).json({ error: 'The image provider is out of capacity or credits. Try again later.' });
+        console.error('AUIN image generation failed', error.name, error.statusCode);
+        return res.status(502).json({ error: 'The image model could not finish. Try a different prompt or model.' });
+      }
+    }
     if (result.dailyLimit) return res.status(429).json({ error: 'Daily guest usage is used up. Sign in to keep chatting, or try again after midnight UTC.' });
     if (result.limited) return res.status(429).json({ error: 'Too many requests. Try again shortly.' });
     if (guestToken && result.job) return res.json({ ...result, guestToken, ...(sources?.length ? { sources: sources.map(({ key, title }) => ({ key, title })) } : {}) });

@@ -93,6 +93,13 @@ create table if not exists auin_private.guest_daily_usage (
   primary key (bucket, day)
 );
 alter table auin_private.guest_daily_usage enable row level security;
+create table if not exists auin_private.image_usage (
+  owner_id uuid not null,
+  day date not null,
+  requests integer not null,
+  primary key (owner_id, day)
+);
+alter table auin_private.image_usage enable row level security;
 alter table auin_private.bulk_downloads add column if not exists skipped jsonb not null default '[]'::jsonb;
 
 create or replace function public.auin_exchange(action text, actor uuid, key_hash text, input jsonb)
@@ -117,7 +124,18 @@ declare
   used integer;
   today date := (now() at time zone 'UTC')::date;
 begin
-  if action = 'begin' then
+  if action = 'reserve_image' and actor is not null then
+    perform pg_advisory_xact_lock(1800202707);
+    delete from image_usage where day < date_trunc('month',today)::date;
+    if (select coalesce(sum(requests),0) from image_usage) >= 100 then
+      return '{"monthlyLimit":true}'::jsonb;
+    end if;
+    insert into image_usage as usage(owner_id,day,requests) values(actor,today,1)
+      on conflict (owner_id,day) do update set requests=usage.requests+1 where usage.requests < 5
+      returning requests into used;
+    if used is null then return '{"dailyLimit":true}'::jsonb; end if;
+    return jsonb_build_object('reserved',true,'remaining',5-used);
+  elsif action = 'begin' then
     delete from enrollment_limits where expires < now();
     insert into enrollment_limits as limits(bucket, attempts, expires)
       values (input->>'bucket', 1, now() + interval '15 minutes')

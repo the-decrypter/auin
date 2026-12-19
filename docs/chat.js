@@ -1,3 +1,4 @@
+import { renderPreview } from './website-preview.js';
 import { catalog, guestDownloadable } from './model-catalog.mjs';
 const el = id => document.getElementById(id);
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -10,13 +11,15 @@ let transcript = [];
 let archives = [];
 let operation = null;
 let activeTicket = null;
+let generatingImage = false;
+const imageUrls = new Set();
 let refreshId = 0;
 const account = () => sessionStorage.getItem('auin-session');
 const modeHelp = {
   auto: 'AUIN picks a workspace from your prompt when you are signed in.',
   chat: 'Ask questions or work through an idea with a shared model.',
   code: 'Write code and preview self-contained HTML pages.',
-  image: 'Create vector illustrations with a shared model.',
+  image: 'Generate an image and download it. Signed-in accounts can submit five image requests per day, while community capacity lasts.',
   audio: 'Write narration and play it with a voice on this browser.'
 };
 
@@ -26,6 +29,12 @@ function workspace() {
   let help = modeHelp[mode];
   if (!account()) help = ['auto', 'chat'].includes(mode) ? modeHelp.chat : 'Sign in to open this workspace.';
   el('workspace-help').textContent = help + ' Prompts are sent to the model host.';
+  el('image-settings').hidden = mode !== 'image';
+  el('chat-model-choice').hidden = mode === 'image';
+  el('compare-choice').hidden = mode === 'image';
+  el('prompt').placeholder = mode === 'image' ? 'Describe the image you want…' :
+    mode === 'code' ? 'Describe a website or ask a coding question…' : 'Ask the model a question…';
+  el('send').textContent = mode === 'image' ? 'Generate image' : 'Send';
   availability();
 }
 function chooseMode(prompt) {
@@ -89,13 +98,14 @@ function availability() {
     downloads ? 'A host is accepting model download requests.' : 'No host is accepting download requests.';
   el('download').disabled = !item || installed || !downloads || busy || !guestDownloadable(item);
   el('compare').disabled = ready.length < 2 || busy;
-  el('second-choice').hidden = !el('compare').checked || ready.length < 2;
+  const imageMode = el('mode').value === 'image';
+  el('second-choice').hidden = imageMode || !el('compare').checked || ready.length < 2;
   el('second-model').disabled = !el('compare').checked || busy || ready.length < 2;
-  el('stop-waiting').hidden = !busy;
+  el('stop-waiting').hidden = !busy || generatingImage;
   el('export-chat').disabled = !transcript.length;
   if (item && !installed && !guestDownloadable(item))
     el('model-status').textContent = 'An owner can install this larger model from Device settings.';
-  el('send').disabled = !el('model').value || busy ||
+  el('send').disabled = (!imageMode && !el('model').value) || busy ||
     (!account() && !['auto', 'chat'].includes(el('mode').value));
   el('mode').disabled = busy;
   el('reset').disabled = busy;
@@ -135,34 +145,27 @@ async function refresh(announce = true) {
     if (announce && !busy) status(ready.length ? 'Choose a model and send a message.' : 'No public models are online right now.');
   } catch (error) { if (announce && !busy) status(error.message); }
 }
-function addPreview(row, value) {
-  const fenced = value.match(/```(?:html|svg)\s*\n([\s\S]*?)```/i);
-  const markup = fenced?.[1] ?? (/^\s*<(?:!doctype html|html\b|svg\b)/i.test(value) ? value : '');
-  if (!markup) return;
-  const preview = document.createElement('details');
-  preview.className = 'chat-preview';
-  const summary = document.createElement('summary');
-  summary.textContent = 'Open preview';
-  preview.append(summary);
-  preview.addEventListener('toggle', () => {
-    if (!preview.open || preview.querySelector('iframe')) return;
-    const template = document.createElement('template');
-    template.innerHTML = markup;
-    for (const node of template.content.querySelectorAll('script,iframe,frame,object,embed,link,base,meta,form,foreignObject')) node.remove();
-    for (const node of template.content.querySelectorAll('*')) {
-      for (const attribute of [...node.attributes]) {
-        if (/^on/i.test(attribute.name) || /^(?:href|xlink:href)$/i.test(attribute.name) && !attribute.value.startsWith('#'))
-          node.removeAttribute(attribute.name);
-      }
-    }
-    const iframe = document.createElement('iframe');
-    iframe.title = 'Static preview of generated markup';
-    iframe.setAttribute('sandbox', '');
-    iframe.setAttribute('referrerpolicy', 'no-referrer');
-    iframe.srcdoc = '<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; form-action \'none\'; base-uri \'none\'">' + template.innerHTML;
-    preview.append(iframe);
-  });
-  row.append(preview);
+function addWebsitePreview(row, value) {
+  const source = value.match(/\x60{3}html\s*\n([\s\S]*?)(?:\x60{3}|$)/i)?.[1] ??
+    (/^\s*<(?:!doctype html|html\b)/i.test(value) ? value : null);
+  if (!source) return;
+  const pane = document.createElement('section');
+  const toggle = document.createElement('button');
+  const target = document.createElement('div');
+  pane.className = 'chat-preview';
+  toggle.type = 'button';
+  toggle.textContent = 'Show preview';
+  toggle.setAttribute('aria-expanded', 'false');
+  target.hidden = true;
+  toggle.onclick = () => {
+    target.hidden = !target.hidden;
+    toggle.textContent = target.hidden ? 'Show preview' : 'Hide preview';
+    toggle.setAttribute('aria-expanded', String(!target.hidden));
+    if (!target.hidden && !target.firstChild) renderPreview(source, target);
+  };
+  pane.append(toggle, target);
+  row.append(pane);
+  return pane;
 }
 function append(label, value, remember = true, mode = 'chat') {
   const row = document.createElement('article');
@@ -177,8 +180,16 @@ function append(label, value, remember = true, mode = 'chat') {
     try { await navigator.clipboard.writeText(value); copy.textContent = 'Copied'; }
     catch { status('Clipboard unavailable. Select the text to copy.'); }
   });
-  row.append(title, copy, content);
-  if (label !== 'You') addPreview(row, value);
+  row.append(title, copy);
+  const preview = label === 'You' ? null : addWebsitePreview(row, value);
+  if (preview) {
+    const source = document.createElement('details');
+    source.className = 'chat-source';
+    const summary = document.createElement('summary');
+    summary.textContent = 'Generated HTML and response';
+    source.append(summary, content);
+    row.append(source);
+  } else row.append(content);
   if (mode === 'audio' && 'speechSynthesis' in window && label !== 'You') {
     const listen = document.createElement('button');
     listen.type = 'button';
@@ -196,6 +207,52 @@ function append(label, value, remember = true, mode = 'chat') {
   el('transcript').append(row);
   if (remember) { transcript.push({ label, value, mode }); persistTranscript(); row.scrollIntoView({ block: 'nearest' }); }
   availability();
+}
+async function createImage(prompt) {
+  if (prompt.length > 1500) { status('Use 1,500 characters or fewer for the image description.'); return; }
+  busy = true;
+  generatingImage = true;
+  availability();
+  status('Generating image…');
+  try {
+    const response = await fetch('/api/device', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + account() },
+      body: JSON.stringify({ action: 'generate_image', prompt, model: el('image-model').value, ratio: el('image-ratio').value }),
+      signal: AbortSignal.timeout(60000)
+    });
+    if (!response.ok) {
+      const reply = await response.json().catch(() => ({}));
+      throw new Error(reply.error || 'The image service could not respond.');
+    }
+    const image = await response.blob();
+    const formats = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
+    if (!Object.hasOwn(formats, image.type)) throw new Error('The service returned an unsupported image.');
+    const url = URL.createObjectURL(image);
+    imageUrls.add(url);
+    const card = document.createElement('article');
+    const label = document.createElement('h2');
+    const picture = document.createElement('img');
+    const download = document.createElement('a');
+    card.className = 'generated-image';
+    label.textContent = prompt;
+    picture.src = url;
+    picture.alt = prompt;
+    download.href = url;
+    download.download = 'auin-image.' + formats[image.type];
+    download.textContent = 'Download image';
+    card.append(label, download, picture);
+    el('transcript').append(card);
+    card.scrollIntoView({ block: 'nearest' });
+    el('prompt').value = '';
+    const remaining = response.headers.get('X-Image-Requests-Left');
+    status(remaining === null ? 'Image ready.' : 'Image ready. ' + remaining + ' image requests left today.');
+  } catch (error) {
+    status(error.name === 'TimeoutError' ? 'Image generation timed out. Try again.' : error.message);
+  } finally {
+    busy = false;
+    generatingImage = false;
+    availability();
+  }
 }
 async function waitForJob(queued, seconds, signal) {
   if (!queued.job) throw new Error('No host is available for this request right now.');
@@ -266,6 +323,8 @@ el('saved-list').addEventListener('change', event => {
   history = entry.history;
   transcript = entry.transcript;
   el('transcript').replaceChildren();
+  for (const url of imageUrls) URL.revokeObjectURL(url);
+  imageUrls.clear();
   for (const { label, value, mode } of transcript) append(label, value, false, mode);
   persistTranscript();
   renderSaved();
@@ -282,6 +341,8 @@ el('reset').addEventListener('click', () => {
   renderSaved();
   availability();
   el('transcript').replaceChildren();
+  for (const url of imageUrls) URL.revokeObjectURL(url);
+  imageUrls.clear();
   el('prompt').value = '';
   el('prompt').focus();
 });
@@ -307,11 +368,17 @@ el('download').addEventListener('click', async () => {
 el('chat').addEventListener('submit', async event => {
   event.preventDefault();
   const prompt = el('prompt').value.trim(), model = el('model').value;
-  if (!prompt || !model || busy) return;
+  if (!prompt || busy) return;
+  const mode = chooseMode(prompt);
+  if (mode === 'image') {
+    if (!account()) { status('Sign in to generate images.'); return; }
+    await createImage(prompt);
+    return;
+  }
+  if (!model) return;
   const second = el('compare').checked && ready.length > 1 ? el('second-model').value : null;
   if (second === model) { status('Choose a different comparison model.'); return; }
   const models = second ? [model, second] : [model];
-  const mode = chooseMode(prompt);
   operation = new AbortController();
   const signal = operation.signal;
   busy = true;

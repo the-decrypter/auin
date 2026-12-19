@@ -9,7 +9,7 @@
   ],
   "functions": {
     "api/device.mjs": {
-      "maxDuration": 25
+      "maxDuration": 60
     }
   },
   "outputDirectory": "dist"

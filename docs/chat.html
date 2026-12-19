@@ -9,8 +9,8 @@
 <button type="button" id="reset">New conversation</button>
 <label id="saved-conversations" hidden>Recent conversations<select id="saved-list"></select></label>
 <button type="button" id="export-chat" disabled>Export conversation</button>
-<label>Model<select id="model" disabled></select></label>
-<label class="inline-setting"><input type="checkbox" id="compare" disabled> Compare two models in sequence</label>
+<label id="chat-model-choice">Model<select id="model" disabled></select></label>
+<label id="compare-choice" class="inline-setting"><input type="checkbox" id="compare" disabled> Compare two models in sequence</label>
 <label id="second-choice" hidden>Second model<select id="second-model" disabled></select></label>
 <details class="chat-library" id="model-library"><summary>Model library</summary>
 <label>Find a model<input id="search" type="search" placeholder="Company or model name"></label>
@@ -38,12 +38,16 @@
 </aside>
 <section class="chat-main" aria-labelledby="chat-heading">
 <h1 id="chat-heading">AI chat</h1>
-<label>Workspace <select id="mode"><option value="auto">Auto</option><option value="chat">Chat</option><option value="code">Code and websites</option><option value="image">Vector illustrations</option><option value="audio">Voice narration</option></select></label>
+<label>Workspace <select id="mode"><option value="auto">Auto</option><option value="chat">Chat</option><option value="code">Code and websites</option><option value="image">Image generation</option><option value="audio">Voice narration</option></select></label>
 <p id="workspace-help">Ask a question or select a workspace. Prompts are sent to the model host.</p>
 <p id="usage" hidden></p>
 <section id="transcript" aria-label="Conversation" aria-live="polite"></section>
 <output id="status" role="status">Checking for available models…</output>
 <form id="chat">
+<div id="image-settings" hidden>
+<label>Image model<select id="image-model"><option value="fast">FLUX Klein · Fast</option><option value="quality">FLUX 3.1 · Detail</option></select></label>
+<label>Shape<select id="image-ratio"><option value="1:1">Square</option><option value="3:2">Landscape</option><option value="2:3">Portrait</option></select></label>
+</div>
 <label>Message<textarea id="prompt" rows="3" maxlength="3000" placeholder="Ask the model a question…" required></textarea></label>
 <div><button id="send" disabled>Send</button> <button type="button" id="stop-waiting" hidden>Offload my request</button></div>
 </form>

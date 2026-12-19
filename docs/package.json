@@ -2,5 +2,8 @@
   "name": "auin-website",
   "private": true,
   "type": "module",
-  "dependencies": { "postgres": "3.4.8" }
+  "dependencies": {
+    "ai": "7.1.15",
+    "postgres": "3.4.8"
+  }
 }
