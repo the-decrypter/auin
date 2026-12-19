@@ -18,7 +18,7 @@ internal sealed class IsoSetup : Form
     private const string Image = "AUIN-boot-install-amd64.iso";
     private const string StandaloneImage = "AUIN-Standalone-Setup.img";
     private const string UniversalImage = "AUIN-Universal-Setup.img";
-    private const string SetupVersion = "0.3.3";
+    private const string SetupVersion = "0.3.5";
     private const string PreviewImage = "AUIN-Standalone-Preview.img";
     private const string SetupAsset = "AUIN-ISO-Downloader.exe";
     private const string Auin = "the-decrypter/auin";
