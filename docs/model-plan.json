@@ -1,0 +1,820 @@
+{
+  "estimatedUniqueBytes": 299919240616,
+  "models": [
+    {
+      "model": "qwen3:0.6b",
+      "company": "Alibaba",
+      "bytes": 522653277
+    },
+    {
+      "model": "qwen3.5:4b",
+      "company": "Alibaba",
+      "bytes": 3324173757
+    },
+    {
+      "model": "qwen2.5-coder:1.5b",
+      "company": "Alibaba",
+      "bytes": 986061602
+    },
+    {
+      "model": "qwen2.5:0.5b",
+      "company": "Alibaba",
+      "bytes": 397820829
+    },
+    {
+      "model": "gemma3:270m",
+      "company": "Google",
+      "bytes": 291554440
+    },
+    {
+      "model": "gemma2:2b",
+      "company": "Google",
+      "bytes": 1629518008
+    },
+    {
+      "model": "gemma:2b",
+      "company": "Google",
+      "bytes": 1678456173
+    },
+    {
+      "model": "llama3.2:1b",
+      "company": "Meta",
+      "bytes": 1321097844
+    },
+    {
+      "model": "llama3.1:8b",
+      "company": "Meta",
+      "bytes": 4920752841
+    },
+    {
+      "model": "llama3:8b",
+      "company": "Meta",
+      "bytes": 4661224191
+    },
+    {
+      "model": "llama2:7b",
+      "company": "Meta",
+      "bytes": 3826793120
+    },
+    {
+      "model": "codellama:7b",
+      "company": "Meta",
+      "bytes": 3825910133
+    },
+    {
+      "model": "mistral:7b",
+      "company": "Mistral AI",
+      "bytes": 4372823897
+    },
+    {
+      "model": "ministral-3:3b",
+      "company": "Mistral AI",
+      "bytes": 2953840294
+    },
+    {
+      "model": "mistral-openorca:7b",
+      "company": "Mistral AI",
+      "bytes": 4108927873
+    },
+    {
+      "model": "dolphin-mistral:7b",
+      "company": "Mistral AI",
+      "bytes": 4108939766
+    },
+    {
+      "model": "deepseek-r1:1.5b",
+      "company": "DeepSeek",
+      "bytes": 1117322281
+    },
+    {
+      "model": "deepseek-coder:1.3b",
+      "company": "DeepSeek",
+      "bytes": 776080356
+    },
+    {
+      "model": "phi4-mini:3.8b",
+      "company": "Microsoft",
+      "bytes": 2491876363
+    },
+    {
+      "model": "phi3:mini",
+      "company": "Microsoft",
+      "bytes": 2176178430
+    },
+    {
+      "model": "phi3.5:3.8b",
+      "company": "Microsoft",
+      "bytes": 2176178434
+    },
+    {
+      "model": "phi:2.7b",
+      "company": "Microsoft",
+      "bytes": 1602462823
+    },
+    {
+      "model": "granite3.3:2b",
+      "company": "IBM",
+      "bytes": 1545321220
+    },
+    {
+      "model": "granite3.2:2b",
+      "company": "IBM",
+      "bytes": 1545313574
+    },
+    {
+      "model": "granite-code:3b",
+      "company": "IBM",
+      "bytes": 1997354218
+    },
+    {
+      "model": "smollm2:360m",
+      "company": "Hugging Face",
+      "bytes": 725565951
+    },
+    {
+      "model": "zephyr:7b",
+      "company": "Hugging Face",
+      "bytes": 4109854451
+    },
+    {
+      "model": "starcoder2:3b",
+      "company": "Hugging Face",
+      "bytes": 1709901383
+    },
+    {
+      "model": "nemotron-mini:4b",
+      "company": "NVIDIA",
+      "bytes": 2697402127
+    },
+    {
+      "model": "falcon:7b",
+      "company": "Technology Innovation Institute",
+      "bytes": 4210994188
+    },
+    {
+      "model": "yi:6b",
+      "company": "01.AI",
+      "bytes": 3479338158
+    },
+    {
+      "model": "openchat:7b",
+      "company": "Community",
+      "bytes": 4109875903
+    },
+    {
+      "model": "orca-mini:3b",
+      "company": "Community",
+      "bytes": 1979946988
+    },
+    {
+      "model": "tinydolphin:1.1b",
+      "company": "Community",
+      "bytes": 636743050
+    },
+    {
+      "model": "tinyllama:1.1b",
+      "company": "Community",
+      "bytes": 637699655
+    },
+    {
+      "model": "neural-chat:7b",
+      "company": "Community",
+      "bytes": 4109852830
+    },
+    {
+      "model": "vicuna:7b",
+      "company": "Community",
+      "bytes": 3825807271
+    },
+    {
+      "model": "wizardlm2:7b",
+      "company": "Community",
+      "bytes": 4108928068
+    },
+    {
+      "model": "stablelm2:1.6b",
+      "company": "Community",
+      "bytes": 982789899
+    },
+    {
+      "model": "mistral-nemo:12b-instruct-2407-q3_K_S",
+      "company": "Mistral AI",
+      "bytes": 5534238181
+    },
+    {
+      "model": "qwen3:1.7b",
+      "company": "Alibaba",
+      "bytes": 1359292957
+    },
+    {
+      "model": "qwen3:4b",
+      "company": "Alibaba",
+      "bytes": 2497293444
+    },
+    {
+      "model": "qwen3:8b",
+      "company": "Alibaba",
+      "bytes": 5225387677
+    },
+    {
+      "model": "qwen2.5-coder:7b",
+      "company": "Alibaba",
+      "bytes": 4683087074
+    },
+    {
+      "model": "qwen2.5:1.5b",
+      "company": "Alibaba",
+      "bytes": 986061405
+    },
+    {
+      "model": "qwen2.5:3b",
+      "company": "Alibaba",
+      "bytes": 1929911945
+    },
+    {
+      "model": "qwen2.5:7b",
+      "company": "Alibaba",
+      "bytes": 4683086845
+    },
+    {
+      "model": "qwen2.5-coder:0.5b",
+      "company": "Alibaba",
+      "bytes": 397821026
+    },
+    {
+      "model": "qwen2.5-coder:3b",
+      "company": "Alibaba",
+      "bytes": 1929912139
+    },
+    {
+      "model": "qwen3.5:0.8b",
+      "company": "Alibaba",
+      "bytes": 1322069043
+    },
+    {
+      "model": "qwen3.5:2b",
+      "company": "Alibaba",
+      "bytes": 2683396637
+    },
+    {
+      "model": "gemma3:1b",
+      "company": "Google",
+      "bytes": 806067267
+    },
+    {
+      "model": "gemma3:4b",
+      "company": "Google",
+      "bytes": 3350272259
+    },
+    {
+      "model": "gemma2:9b",
+      "company": "Google",
+      "bytes": 5443151930
+    },
+    {
+      "model": "gemma:7b",
+      "company": "Google",
+      "bytes": 5011852742
+    },
+    {
+      "model": "llama3.2:3b",
+      "company": "Meta",
+      "bytes": 2019392628
+    },
+    {
+      "model": "deepseek-r1:7b",
+      "company": "DeepSeek",
+      "bytes": 4683074953
+    },
+    {
+      "model": "deepseek-r1:8b",
+      "company": "DeepSeek",
+      "bytes": 5225375560
+    },
+    {
+      "model": "deepseek-coder:6.7b",
+      "company": "DeepSeek",
+      "bytes": 3827834020
+    },
+    {
+      "model": "granite3.3:8b",
+      "company": "IBM",
+      "bytes": 4942891236
+    },
+    {
+      "model": "granite3.2:8b",
+      "company": "IBM",
+      "bytes": 4942876870
+    },
+    {
+      "model": "granite-code:8b",
+      "company": "IBM",
+      "bytes": 4590918378
+    },
+    {
+      "model": "smollm2:1.7b",
+      "company": "Hugging Face",
+      "bytes": 1820427974
+    },
+    {
+      "model": "starcoder2:7b",
+      "company": "Hugging Face",
+      "bytes": 4042812743
+    },
+    {
+      "model": "yi:9b",
+      "company": "01.AI",
+      "bytes": 5037006414
+    },
+    {
+      "model": "qwen3:0.6b-q8_0",
+      "company": "Alibaba",
+      "bytes": 832291421
+    },
+    {
+      "model": "qwen3:1.7b-q8_0",
+      "company": "Alibaba",
+      "bytes": 2220102173
+    },
+    {
+      "model": "qwen3:4b-instruct-2507-q4_K_M",
+      "company": "Alibaba",
+      "bytes": 2497293316
+    },
+    {
+      "model": "qwen3:4b-instruct-2507-q8_0",
+      "company": "Alibaba",
+      "bytes": 4280417796
+    },
+    {
+      "model": "qwen3:4b-thinking-2507-q8_0",
+      "company": "Alibaba",
+      "bytes": 4280417924
+    },
+    {
+      "model": "qwen3:4b-q4_K_M",
+      "company": "Alibaba",
+      "bytes": 2620787773
+    },
+    {
+      "model": "qwen3:4b-q8_0",
+      "company": "Alibaba",
+      "bytes": 4368891453
+    },
+    {
+      "model": "qwen3.5:2b-mtp-q4_K_M",
+      "company": "Alibaba",
+      "bytes": 2561739027
+    },
+    {
+      "model": "qwen3.5:4b-mtp-q4_K_M",
+      "company": "Alibaba",
+      "bytes": 4138734355
+    },
+    {
+      "model": "qwen3.5:4b-q8_0",
+      "company": "Alibaba",
+      "bytes": 5157983677
+    },
+    {
+      "model": "qwen2.5-coder:0.5b-base-q3_K_S",
+      "company": "Alibaba",
+      "bytes": 338274724
+    },
+    {
+      "model": "qwen2.5-coder:0.5b-base-q3_K_M",
+      "company": "Alibaba",
+      "bytes": 355477924
+    },
+    {
+      "model": "qwen2.5-coder:0.5b-base-q3_K_L",
+      "company": "Alibaba",
+      "bytes": 369369508
+    },
+    {
+      "model": "qwen2.5-coder:0.5b-base-q4_0",
+      "company": "Alibaba",
+      "bytes": 352166308
+    },
+    {
+      "model": "qwen2.5-coder:0.5b-base-q4_1",
+      "company": "Alibaba",
+      "bytes": 374530468
+    },
+    {
+      "model": "qwen2.5-coder:0.5b-base-q4_K_S",
+      "company": "Alibaba",
+      "bytes": 385483172
+    },
+    {
+      "model": "qwen2.5-coder:0.5b-base-q4_K_M",
+      "company": "Alibaba",
+      "bytes": 397819300
+    },
+    {
+      "model": "qwen2.5-coder:0.5b-base-q5_0",
+      "company": "Alibaba",
+      "bytes": 396894628
+    },
+    {
+      "model": "qwen2.5-coder:0.5b-base-q5_1",
+      "company": "Alibaba",
+      "bytes": 419258788
+    },
+    {
+      "model": "qwen2.5-coder:0.5b-base-q5_K_S",
+      "company": "Alibaba",
+      "bytes": 412721572
+    },
+    {
+      "model": "qwen2.5-coder:0.5b-base-q5_K_M",
+      "company": "Alibaba",
+      "bytes": 420097444
+    },
+    {
+      "model": "qwen2.5-coder:0.5b-base-q6_K",
+      "company": "Alibaba",
+      "bytes": 505747876
+    },
+    {
+      "model": "qwen2.5-coder:0.5b-base-q8_0",
+      "company": "Alibaba",
+      "bytes": 531079588
+    },
+    {
+      "model": "qwen2.5-coder:0.5b-instruct-q3_K_S",
+      "company": "Alibaba",
+      "bytes": 338276450
+    },
+    {
+      "model": "qwen2.5-coder:0.5b-instruct-q3_K_M",
+      "company": "Alibaba",
+      "bytes": 355479650
+    },
+    {
+      "model": "qwen2.5-coder:0.5b-instruct-q3_K_L",
+      "company": "Alibaba",
+      "bytes": 369371234
+    },
+    {
+      "model": "qwen2.5-coder:0.5b-instruct-q4_0",
+      "company": "Alibaba",
+      "bytes": 352168034
+    },
+    {
+      "model": "qwen2.5-coder:0.5b-instruct-q4_1",
+      "company": "Alibaba",
+      "bytes": 374532194
+    },
+    {
+      "model": "qwen2.5-coder:0.5b-instruct-q4_K_S",
+      "company": "Alibaba",
+      "bytes": 385484898
+    },
+    {
+      "model": "qwen2.5-coder:0.5b-instruct-q5_0",
+      "company": "Alibaba",
+      "bytes": 396896354
+    },
+    {
+      "model": "qwen2.5-coder:0.5b-instruct-q5_1",
+      "company": "Alibaba",
+      "bytes": 419260514
+    },
+    {
+      "model": "qwen2.5-coder:0.5b-instruct-q5_K_S",
+      "company": "Alibaba",
+      "bytes": 412723298
+    },
+    {
+      "model": "qwen2.5-coder:0.5b-instruct-q5_K_M",
+      "company": "Alibaba",
+      "bytes": 420099170
+    },
+    {
+      "model": "qwen2.5-coder:0.5b-instruct-q6_K",
+      "company": "Alibaba",
+      "bytes": 505749602
+    },
+    {
+      "model": "qwen2.5-coder:0.5b-instruct-q8_0",
+      "company": "Alibaba",
+      "bytes": 531081314
+    },
+    {
+      "model": "qwen2.5:0.5b-base-q3_K_S",
+      "company": "Alibaba",
+      "bytes": 338274287
+    },
+    {
+      "model": "qwen2.5:0.5b-base-q3_K_M",
+      "company": "Alibaba",
+      "bytes": 355477487
+    },
+    {
+      "model": "qwen2.5:0.5b-base-q3_K_L",
+      "company": "Alibaba",
+      "bytes": 369369071
+    },
+    {
+      "model": "qwen2.5:0.5b-base-q4_0",
+      "company": "Alibaba",
+      "bytes": 352165871
+    },
+    {
+      "model": "qwen2.5:0.5b-base-q4_1",
+      "company": "Alibaba",
+      "bytes": 374530031
+    },
+    {
+      "model": "qwen2.5:0.5b-base-q4_K_S",
+      "company": "Alibaba",
+      "bytes": 385482735
+    },
+    {
+      "model": "qwen2.5:0.5b-base-q4_K_M",
+      "company": "Alibaba",
+      "bytes": 397818863
+    },
+    {
+      "model": "qwen2.5:0.5b-base-q5_0",
+      "company": "Alibaba",
+      "bytes": 396894191
+    },
+    {
+      "model": "qwen2.5:0.5b-base-q5_1",
+      "company": "Alibaba",
+      "bytes": 419258351
+    },
+    {
+      "model": "qwen2.5:0.5b-base-q5_K_S",
+      "company": "Alibaba",
+      "bytes": 412721135
+    },
+    {
+      "model": "qwen2.5:0.5b-base-q8_0",
+      "company": "Alibaba",
+      "bytes": 531079151
+    },
+    {
+      "model": "qwen2.5:0.5b-instruct-q3_K_S",
+      "company": "Alibaba",
+      "bytes": 338276253
+    },
+    {
+      "model": "qwen2.5:0.5b-instruct-q3_K_M",
+      "company": "Alibaba",
+      "bytes": 355479453
+    },
+    {
+      "model": "qwen2.5:0.5b-instruct-q3_K_L",
+      "company": "Alibaba",
+      "bytes": 369371037
+    },
+    {
+      "model": "qwen2.5:0.5b-instruct-q4_0",
+      "company": "Alibaba",
+      "bytes": 352167837
+    },
+    {
+      "model": "qwen2.5:0.5b-instruct-q4_1",
+      "company": "Alibaba",
+      "bytes": 374531997
+    },
+    {
+      "model": "qwen2.5:0.5b-instruct-q4_K_S",
+      "company": "Alibaba",
+      "bytes": 385484701
+    },
+    {
+      "model": "qwen2.5:0.5b-instruct-q5_0",
+      "company": "Alibaba",
+      "bytes": 396896157
+    },
+    {
+      "model": "qwen2.5:0.5b-instruct-q5_1",
+      "company": "Alibaba",
+      "bytes": 419260317
+    },
+    {
+      "model": "qwen2.5:0.5b-instruct-q5_K_S",
+      "company": "Alibaba",
+      "bytes": 412723101
+    },
+    {
+      "model": "qwen2.5:0.5b-instruct-q5_K_M",
+      "company": "Alibaba",
+      "bytes": 420098973
+    },
+    {
+      "model": "qwen2.5:0.5b-instruct-q6_K",
+      "company": "Alibaba",
+      "bytes": 505749405
+    },
+    {
+      "model": "qwen2.5:0.5b-instruct-q8_0",
+      "company": "Alibaba",
+      "bytes": 531081117
+    },
+    {
+      "model": "qwen2.5:1.5b-instruct-q3_K_S",
+      "company": "Alibaba",
+      "bytes": 760957533
+    },
+    {
+      "model": "qwen2.5:1.5b-instruct-q3_K_M",
+      "company": "Alibaba",
+      "bytes": 824191581
+    },
+    {
+      "model": "gemma3:1b-it-q8_0",
+      "company": "Google",
+      "bytes": 1069315395
+    },
+    {
+      "model": "gemma3:4b-it-q8_0",
+      "company": "Google",
+      "bytes": 4990741347
+    },
+    {
+      "model": "gemma2:2b-instruct-q3_K_S",
+      "company": "Google",
+      "bytes": 1360668856
+    },
+    {
+      "model": "gemma2:2b-instruct-q3_K_M",
+      "company": "Google",
+      "bytes": 1461676216
+    },
+    {
+      "model": "gemma2:2b-instruct-q3_K_L",
+      "company": "Google",
+      "bytes": 1550444728
+    },
+    {
+      "model": "gemma2:2b-instruct-q4_1",
+      "company": "Google",
+      "bytes": 1756035256
+    },
+    {
+      "model": "gemma2:2b-instruct-q4_K_S",
+      "company": "Google",
+      "bytes": 1638660280
+    },
+    {
+      "model": "gemma2:2b-instruct-q4_K_M",
+      "company": "Google",
+      "bytes": 1708591288
+    },
+    {
+      "model": "gemma2:2b-instruct-q5_0",
+      "company": "Google",
+      "bytes": 1882552504
+    },
+    {
+      "model": "gemma2:2b-instruct-q5_1",
+      "company": "Google",
+      "bytes": 2009069752
+    },
+    {
+      "model": "gemma2:2b-instruct-q5_K_S",
+      "company": "Google",
+      "bytes": 1882552504
+    },
+    {
+      "model": "gemma2:2b-instruct-q5_K_M",
+      "company": "Google",
+      "bytes": 1923287224
+    },
+    {
+      "model": "gemma2:2b-instruct-q6_K",
+      "company": "Google",
+      "bytes": 2151401656
+    },
+    {
+      "model": "gemma2:2b-instruct-q8_0",
+      "company": "Google",
+      "bytes": 2784503992
+    },
+    {
+      "model": "gemma2:2b-text-q3_K_S",
+      "company": "Google",
+      "bytes": 1360667793
+    },
+    {
+      "model": "gemma2:2b-text-q3_K_M",
+      "company": "Google",
+      "bytes": 1461675153
+    },
+    {
+      "model": "gemma2:2b-text-q3_K_L",
+      "company": "Google",
+      "bytes": 1550443665
+    },
+    {
+      "model": "gemma2:2b-text-q4_0",
+      "company": "Google",
+      "bytes": 1629516945
+    },
+    {
+      "model": "gemma2:2b-text-q4_1",
+      "company": "Google",
+      "bytes": 1756034193
+    },
+    {
+      "model": "gemma2:2b-text-q4_K_S",
+      "company": "Google",
+      "bytes": 1638659217
+    },
+    {
+      "model": "gemma2:2b-text-q4_K_M",
+      "company": "Google",
+      "bytes": 1708590225
+    },
+    {
+      "model": "gemma2:2b-text-q5_0",
+      "company": "Google",
+      "bytes": 1882551441
+    },
+    {
+      "model": "gemma2:2b-text-q5_1",
+      "company": "Google",
+      "bytes": 2009068689
+    },
+    {
+      "model": "gemma2:2b-text-q5_K_S",
+      "company": "Google",
+      "bytes": 1882551441
+    },
+    {
+      "model": "gemma2:2b-text-q5_K_M",
+      "company": "Google",
+      "bytes": 1923286161
+    },
+    {
+      "model": "gemma2:2b-text-q6_K",
+      "company": "Google",
+      "bytes": 2151400593
+    },
+    {
+      "model": "gemma2:2b-text-q8_0",
+      "company": "Google",
+      "bytes": 2784502929
+    },
+    {
+      "model": "gemma:2b-instruct-q3_K_S",
+      "company": "Google",
+      "bytes": 1415247213
+    },
+    {
+      "model": "gemma:2b-instruct-v1.1-q3_K_S",
+      "company": "Google",
+      "bytes": 1287989446
+    },
+    {
+      "model": "gemma:2b-instruct-q3_K_M",
+      "company": "Google",
+      "bytes": 1511069037
+    },
+    {
+      "model": "gemma:2b-instruct-v1.1-q3_K_M",
+      "company": "Google",
+      "bytes": 1383811270
+    },
+    {
+      "model": "gemma:2b-instruct-q3_K_L",
+      "company": "Google",
+      "bytes": 1592857965
+    },
+    {
+      "model": "gemma:2b-instruct-v1.1-q3_K_L",
+      "company": "Google",
+      "bytes": 1465600198
+    },
+    {
+      "model": "gemma:2b-instruct-v1.1-q4_0",
+      "company": "Google",
+      "bytes": 1551198406
+    },
+    {
+      "model": "gemma:2b-instruct-q4_1",
+      "company": "Google",
+      "bytes": 1802319213
+    },
+    {
+      "model": "gemma:2b-instruct-v1.1-q4_1",
+      "company": "Google",
+      "bytes": 1675061446
+    },
+    {
+      "model": "llama3.2:1b-instruct-q3_K_S",
+      "company": "Meta",
+      "bytes": 641706612
+    },
+    {
+      "model": "llama3.2:1b-instruct-q3_K_M",
+      "company": "Meta",
+      "bytes": 690858612
+    }
+  ]
+}

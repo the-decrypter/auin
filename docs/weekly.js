@@ -112,7 +112,7 @@ async function loadTrials() {
   }
 }
 async function loadPlan() {
-  const response = await fetch('/3070-model-plan.json');
+  const response = await fetch('/model-plan.json');
   const plan = await response.json();
   el('plan-status').textContent = plan.models.length + ' model variants · ' + (plan.estimatedUniqueBytes / 1e9).toFixed(1) +
     ' GB estimated after deduplication. This is a storage plan. No models are downloaded by opening this page.';

@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Install AUIN OS</title><link rel="stylesheet" href="/site.css"></head>
+<body><header><a href="/" class="wordmark">AUIN</a><nav aria-label="AUIN"><a href="/activate">Device settings</a><a href="/chat.html">AI chat</a></nav></header>
+<main class="online">
+<h1>Install or upgrade AUIN OS</h1>
+<p>AUIN OS runs on 64-bit x86 PCs with UEFI. Inference can run on a CPU. GPU acceleration depends on the card and available drivers.</p>
+<ol>
+  <li>Open Windows Setup, select a verified AUIN image, and write it to a USB drive. This erases the USB drive.</li>
+  <li>Boot the target PC from that USB. Select its internal drive in the AUIN menu.</li>
+  <li>For an existing installation, confirm only when setup shows the model partition it will keep and asks you to type <code>upgrade</code>. Back up important files before upgrading.</li>
+  <li>Remove the USB after setup finishes. If this is a fresh installation, open <a href="/activate">Device settings</a> and enter the activation code from the PC.</li>
+</ol>
+<p>The model-preserving upgrade needs an upgrade-capable AUIN image and the standard AUIN disk layout. If the existing system partition is too small, the installer stops before writing. Keep your model partition connected when you boot AUIN.</p>
+<p><a href="https://github.com/the-decrypter/auin/releases">Browse AUIN releases</a></p>
+</main></body></html>

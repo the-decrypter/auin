@@ -17,7 +17,7 @@ internal sealed class IsoSetup : Form
 {
     private const string Image = "AUIN-boot-install-amd64.iso";
     private const string StandaloneImage = "AUIN-Standalone-Setup.img";
-    private const string SetupVersion = "0.3.2";
+    private const string SetupVersion = "0.3.3";
     private const string PreviewImage = "AUIN-Standalone-Preview.img";
     private const string SetupAsset = "AUIN-ISO-Downloader.exe";
     private const string Auin = "the-decrypter/auin";
@@ -86,8 +86,8 @@ internal sealed class IsoSetup : Form
         mark.SetBounds(28, 21, 39, 38);
         var product = new Label { Text = "AUIN OS", ForeColor = Signal, AutoSize = true, Location = new Point(75, 31) };
         var heading = new Label { Text = "Make an AUIN USB", AutoSize = true, Font = new Font("Georgia", 28), Location = new Point(27, 58) };
-        var instructions = new Label { Text = "Download a release or open a verified AUIN image from this PC." };
-        instructions.SetBounds(32, 125, 566, 32);
+        var instructions = new Label { Text = "Make a bootable USB for a 64-bit UEFI PC. The USB is erased. With an upgrade-capable image, choose your existing AUIN system disk to keep AUINMODELS." };
+        instructions.SetBounds(32, 125, 566, 58);
         status.SetBounds(32, 190, 566, 54);
         status.Text = "Ready to download";
         meter.SetBounds(32, 252, 566, 12);
@@ -98,9 +98,12 @@ internal sealed class IsoSetup : Form
         update.SetBounds(32, 354, 566, 30);
         update.LinkColor = Signal;
         update.Text = "Check for Windows Setup updates";
+        var guide = new LinkLabel { Text = "Installation and upgrade guide", LinkColor = Signal };
+        guide.SetBounds(32, 379, 566, 24);
+        guide.LinkClicked += delegate { Process.Start("https://www.skinteractive.online/install.html"); };
         flash.Enabled = false;
         cancel.Enabled = false;
-        Controls.AddRange(new Control[] { mark, product, heading, instructions, status, meter, download, browse, flash, cancel, update });
+        Controls.AddRange(new Control[] { mark, product, heading, instructions, status, meter, download, browse, flash, cancel, update, guide });
 
         download.Click += ChooseDestination;
         browse.Click += ChooseLocalImage;

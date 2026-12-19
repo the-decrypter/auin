@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
-import bulkPlan from '../3070-model-plan.json' with { type: 'json' };
+import bulkPlan from '../model-plan.json' with { type: 'json' };
 import { catalog as groupedModels, guestDownloadable } from '../model-catalog.mjs';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -85,6 +85,17 @@ export default async function handler(req, res) {
     body: parameters ? JSON.stringify(parameters) : undefined
   });
   try {
+    if (action === 'refresh') {
+      if (typeof data.refreshToken !== 'string' || data.refreshToken.length > 2048 ||
+          !/^[A-Za-z0-9_-]+$/.test(data.refreshToken)) return res.status(400).json({ error: 'Invalid session.' });
+      const result = await auth('token?grant_type=refresh_token', { refresh_token: data.refreshToken });
+      if (!result.ok) {
+        const status = result.status >= 500 || result.status === 429 ? 503 : 401;
+        return res.status(status).json({ error: status === 401 ? 'Sign in again to continue.' : 'Session service is temporarily unavailable.' });
+      }
+      const value = await result.json();
+      return res.json({ accessToken: value.access_token, refreshToken: value.refresh_token });
+    }
     if (action === 'signup' || action === 'login') {
       const { email, password } = data;
       if (typeof email !== 'string' || email.length > 254 || typeof password !== 'string' ||
@@ -92,7 +103,7 @@ export default async function handler(req, res) {
       const result = await auth(action === 'signup' ? 'signup' : 'token?grant_type=password', { email, password });
       const value = await result.json();
       if (!result.ok) return res.status(result.status === 429 ? 429 : 400).json({ error: 'Sign-in failed. Check your credentials and email verification.' });
-      return res.json({ accessToken: value.access_token, confirmEmail: !value.access_token });
+      return res.json({ accessToken: value.access_token, refreshToken: value.refresh_token, confirmEmail: !value.access_token });
     }
     if (!(deviceActions.has(action) || ownerActions.has(action) || guestActions.has(action)) || !validate(action, data)) {
       return res.status(400).json({ error: 'Invalid request.' });

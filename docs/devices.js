@@ -40,6 +40,7 @@ function signOut() {
   current = undefined;
   resetChat();
   sessionStorage.removeItem('auin-session');
+  sessionStorage.removeItem('auin-refresh');
   el('manage').hidden = true;
   el('account').hidden = false;
 }
@@ -206,7 +207,7 @@ async function showDevices() {
         const remaining = Math.max(0, device.bulk.total - device.bulk.done);
         const estimate = device.bulk.etaSeconds == null ? (device.bulk.state === 'running' ? ' · estimating after the first download' : '') :
           ' · about ' + Math.max(1, Math.ceil(device.bulk.etaSeconds / 60)) + ' min left';
-        progress.textContent = '3070 plan · ' + (device.bulk.downloading || 0) + ' downloading · ' + remaining +
+        progress.textContent = 'Model plan · ' + (device.bulk.downloading || 0) + ' downloading · ' + remaining +
           ' left' + estimate + ' · ' + device.bulk.message;
         details.append(progress);
       }
@@ -226,23 +227,21 @@ async function showDevices() {
       });
       const bulk = document.createElement('button');
       const activePlan = device.bulk?.state === 'running';
-      bulk.textContent = activePlan ? 'Pause model plan' : 'Install 3070 model plan';
-      bulk.disabled = !activePlan && (!device.canPull || busy);
+      bulk.textContent = activePlan ? 'Pause model plan' : 'Install model plan';
       bulk.addEventListener('click', async () => {
-        if (!activePlan && device.modelFreeBytes == null) {
+        if (!activePlan) {
           const page = '/model-downloads.html?device=' + encodeURIComponent(device.id);
           if (!window.open(page, '_blank')) location.assign(page);
           return;
         }
-        if (!activePlan && !confirm('Download the approximately 300 GB RTX 3070 model plan one model at a time? AUIN will stop before a download would leave less than 32 GiB free.')) return;
         bulk.disabled = true;
         try {
-          const reply = await exchange(activePlan ? 'bulk_stop' : 'bulk_start', { device: device.id });
+          const reply = await exchange('bulk_stop', { device: device.id });
           if (reply.unknown) throw new Error('The device is no longer registered.');
           if (reply.unavailable) throw new Error('The device must be online and report model storage.');
           if (reply.diskFull) throw new Error('The model volume does not have enough free storage.');
           await showDevices();
-          status(activePlan ? 'Plan paused. The current download can finish.' : 'Model downloads are queued.');
+          status('Plan paused. The current download can finish.');
         } catch (error) { status(error.message); bulk.disabled = false; }
       });
       actions.append(toggle, sharing, guestDownloads, download, bulk, rename, clear, weekly, remove);
@@ -281,6 +280,7 @@ el('account').addEventListener('submit', async event => {
     if (reply.confirmEmail) return status('Check your email, then return here and sign in.');
     token = reply.accessToken;
     sessionStorage.setItem('auin-session', token);
+    if (reply.refreshToken) sessionStorage.setItem('auin-refresh', reply.refreshToken);
     showAccount();
   } catch (error) { status(error.message); }
 });

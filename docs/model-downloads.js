@@ -1,20 +1,41 @@
 window.opener = null;
 const el = id => document.getElementById(id);
-const token = sessionStorage.getItem('auin-session');
+let token = sessionStorage.getItem('auin-session');
 const deviceId = new URLSearchParams(location.search).get('device');
 const key = 'auin-download-queue:' + deviceId;
 const say = message => { el('status').textContent = message; };
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-const reserve = 34359738368;
+const GiB = 1024 ** 3;
 let plan, queue, installed, rows;
+const included = item => item.bytes <= (queue ? queue.maxBytes ?? Infinity : Number(el('profile').value));
 
-async function exchange(action, data = {}) {
+async function refreshSession() {
+  const refreshToken = sessionStorage.getItem('auin-refresh');
+  if (!refreshToken) throw new Error('Sign in again from Device settings, then reopen the queue.');
+  const response = await fetch('/api/device', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'refresh', refreshToken }),
+    signal: AbortSignal.timeout(15000)
+  });
+  if (response.status === 401 || response.status === 400) throw new Error('Sign in again from Device settings, then reopen the queue.');
+  if (!response.ok) throw new Error('Waiting for the session service…');
+  const result = await response.json();
+  token = result.accessToken;
+  sessionStorage.setItem('auin-session', token);
+  sessionStorage.setItem('auin-refresh', result.refreshToken);
+}
+
+async function exchange(action, data = {}, allowRefresh = true) {
   const response = await fetch('/api/device', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
     body: JSON.stringify({ action, device: deviceId, ...data }),
     signal: AbortSignal.timeout(15000)
   });
+  if (response.status === 401 && allowRefresh) {
+    await refreshSession();
+    return exchange(action, data, false);
+  }
   if (response.status === 401) throw new Error('Sign in again from Device settings.');
   if (!response.ok) throw new Error('Website connection interrupted');
   return response.json();
@@ -22,18 +43,26 @@ async function exchange(action, data = {}) {
 function save() { localStorage.setItem(key, JSON.stringify(queue)); }
 function render() {
   let done = 0;
+  let total = 0;
+  const search = el('search').value.trim().toLowerCase();
   for (const item of plan) {
     const name = item.model;
     const ready = installed.has(name) || queue?.done.includes(name);
-    if (ready) done++;
-    rows.get(name).textContent = name + ' · ' + (ready ? 'Downloaded' :
+    const selected = included(item);
+    if (selected) total++;
+    if (selected && ready) done++;
+    const row = rows.get(name);
+    row.hidden = (!selected && !ready) || ![name, item.company].join(' ').toLowerCase().includes(search);
+    row.textContent = name + ' · ' + (item.bytes / 1e9).toFixed(2) + ' GB · ' + (ready ? 'Downloaded' :
       queue?.active?.model === name ? 'Downloading' :
       queue?.failure?.model === name ? 'Needs retry' : 'Waiting');
   }
-  el('counts').textContent = done + ' downloaded · ' + (queue?.active ? 1 : 0) + ' downloading · ' + (plan.length - done - (queue?.active ? 1 : 0)) + ' remaining';
+  const active = queue?.active && !installed.has(queue.active.model) ? 1 : 0;
+  el('counts').textContent = done + ' downloaded · ' + active + ' downloading · ' + (total - done - active) + ' remaining';
   el('pause').hidden = !queue;
   el('pause').textContent = queue?.paused ? 'Resume queue' : 'Pause after current download';
   el('retry').hidden = !queue?.failure;
+  el('change').hidden = !queue?.ended;
 }
 
 async function advance() {
@@ -60,10 +89,27 @@ async function advance() {
     return;
   }
   if (queue.failure) { say(queue.failure.model + ' · ' + queue.failure.message); return; }
+  if (queue.ended) { say(queue.ended); return; }
   if (queue.paused) { say('Queue paused.'); return; }
-  const next = plan.find(item => !installed.has(item.model) && !queue.done.includes(item.model));
-  if (!next) { say('All models in the plan are downloaded.'); return; }
-  if (next.bytes > queue.remaining) { say('Storage budget reached. Completed downloads are listed below.'); return; }
+  const devices = await exchange('list');
+  const device = devices.find(item => item.id === deviceId);
+  if (!device) { say('This device is no longer registered.'); return; }
+  installed = new Set(device.models);
+  render();
+  const next = plan.find(item => included(item) && !installed.has(item.model) && !queue.done.includes(item.model));
+  if (!next) {
+    queue.ended = 'All selected models are downloaded.';
+    save();
+    render();
+    return;
+  }
+  const reserve = queue.reserve ?? 32 * GiB;
+  if (next.bytes > queue.remaining || (device.modelFreeBytes != null && next.bytes + reserve > device.modelFreeBytes)) {
+    queue.ended = 'Storage budget reached. Completed downloads are listed below.';
+    save();
+    render();
+    return;
+  }
   const result = await exchange('model_pull', { model: next.model });
   if (!result.job) {
     say(result.busy ? 'Waiting for the PC to finish its current job…' :
@@ -73,13 +119,15 @@ async function advance() {
   queue.active = { ...next, job: result.job };
   save();
   render();
+  el('profile').onchange = render;
+  el('search').oninput = render;
   say('Downloading ' + next.model);
 }
 
 async function openQueue() {
   if (!token) throw new Error('Sign in from Device settings, then open the download page there.');
   if (!deviceId) throw new Error('Open Model downloads from a device in Device settings.');
-  const [devices, response] = await Promise.all([exchange('list'), fetch('/3070-model-plan.json')]);
+  const [devices, response] = await Promise.all([exchange('list'), fetch('/model-plan.json')]);
   const device = devices.find(item => item.id === deviceId);
   if (!device || !response.ok) throw new Error('Could not load this device and its model plan.');
   const data = await response.json();
@@ -97,13 +145,20 @@ async function openQueue() {
   render();
   el('start').addEventListener('submit', event => {
     event.preventDefault();
-    queue = { remaining: Math.floor(Number(el('space').value) * 1e9) - reserve, done: [], active: null, retries: 0, paused: false, failure: null };
+    const free = Math.floor(Number(el('space').value) * 1e9);
+    const reserve = Math.min(32 * GiB, Math.max(4 * GiB, Math.ceil(free / 10)));
+    queue = { remaining: free - reserve, reserve, maxBytes: Number(el('profile').value), done: queue?.done ?? [], active: null, retries: 0, paused: false, failure: null };
     save();
     el('start').hidden = true;
     render();
   });
   el('pause').onclick = () => { queue.paused = !queue.paused; save(); render(); };
   el('retry').onclick = () => { queue.failure = null; queue.retries = 0; save(); render(); };
+  el('change').onclick = () => {
+    el('start').hidden = false;
+    el('space').value = '';
+    el('profile').focus();
+  };
   while (true) {
     if (queue) {
       try { await advance(); }
