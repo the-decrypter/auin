@@ -6,13 +6,14 @@ const token = /^[A-Za-z0-9_-]{43}$/;
 const code = /^[A-Za-z0-9_-]{22}$/;
 const model = /^[A-Za-z0-9_./:-]{1,150}$/;
 const deviceActions = new Set(['begin', 'poll', 'complete']);
-const ownerActions = new Set(['activate', 'list', 'enqueue', 'result', 'toggle', 'remove', 'sharing', 'model_pull', 'public_pulls', 'rename', 'clear_pending']);
-const guestActions = new Set(['guest_models', 'guest_enqueue', 'guest_result', 'guest_catalog', 'guest_pull']);
+const ownerActions = new Set(['activate', 'list', 'enqueue', 'result', 'toggle', 'remove', 'sharing', 'model_pull', 'public_pulls', 'rename', 'clear_pending', 'weekly_bench']);
+const guestActions = new Set(['guest_models', 'guest_enqueue', 'guest_result', 'guest_catalog', 'guest_pull', 'weekly_results']);
 const catalog = new Set(groupedModels.flatMap(([, ...models]) => models));
 const languages = new Map(Object.entries({ en: 'English', de: 'German', es: 'Spanish', fr: 'French', pt: 'Portuguese', it: 'Italian', zh: 'Chinese', ja: 'Japanese', ko: 'Korean' }));
 const digest = value => createHash('sha256').update(value).digest('hex');
 
 function validate(action, data) {
+  if (action === 'weekly_results') return true;
   if (action === 'begin') return typeof data.name === 'string' && data.name.length > 0 && data.name.length <= 80 && code.test(data.code);
   if (action === 'activate') return code.test(data.code);
   if (action === 'poll') return (data.claim === undefined || typeof data.claim === 'boolean') &&
@@ -38,7 +39,7 @@ function validate(action, data) {
   if (action === 'rename') return typeof data.name === 'string' && data.name.trim().length > 0 && data.name.length <= 80;
   if (action === 'model_pull') return typeof data.model === 'string' && /^[a-z0-9][a-z0-9._-]{0,59}(:[a-z0-9][a-z0-9._-]{0,59})?$/.test(data.model) && !data.model.endsWith('-cloud');
   if (action === 'result') return uuid.test(data.job);
-  if (action === 'toggle' || action === 'sharing' || action === 'public_pulls') return typeof data.enabled === 'boolean';
+  if (action === 'toggle' || action === 'sharing' || action === 'public_pulls' || action === 'weekly_bench') return typeof data.enabled === 'boolean';
   const request = data.request;
   return request && typeof request.model === 'string' && model.test(request.model) &&
     Array.isArray(request.messages) && request.messages.length > 0 && request.messages.length <= 12 &&

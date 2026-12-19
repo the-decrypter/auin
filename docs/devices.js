@@ -200,7 +200,19 @@ async function showDevices() {
       details.append(summary, facts, modelList);
       const actions = document.createElement('div');
       actions.className = 'owner-actions';
-      actions.append(toggle, sharing, guestDownloads, download, rename, clear, remove);
+      const weekly = document.createElement('button');
+      weekly.textContent = device.weeklyBench ? 'Stop weekly trials' : 'Run weekly trials';
+      weekly.addEventListener('click', async () => {
+        if (!device.weeklyBench && !confirm('Run the weekly prompt automatically on installed models when this device is idle and publish the outputs?')) return;
+        weekly.disabled = true;
+        try {
+          const reply = await exchange('weekly_bench', { device: device.id, enabled: !device.weeklyBench });
+          if (reply.unknown) throw new Error('That device is no longer registered.');
+          await showDevices();
+          status(device.weeklyBench ? 'Weekly trials stopped.' : 'Weekly trials enabled. Results appear on the Weekly model trials page.');
+        } catch (error) { status(error.message); weekly.disabled = false; }
+      });
+      actions.append(toggle, sharing, guestDownloads, download, rename, clear, weekly, remove);
       row.append(details, actions);
     }
     return row;

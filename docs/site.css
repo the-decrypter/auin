@@ -70,3 +70,12 @@ footer{padding:0 0 36px;font-size:.9rem}
 .owner-device summary{cursor:pointer}
 .owner-device details p{overflow-wrap:anywhere}
 .owner-actions button{margin:0}
+
+.weekly{display:grid;gap:16px;padding:32px 0}
+.weekly h1{max-width:none;font-size:clamp(2rem,6vw,4rem)}
+.weekly>section,.weekly #trials>section{display:grid;gap:12px}
+.weekly article{border-top:1px solid var(--line);padding:14px 0}
+.weekly iframe{width:100%;min-height:360px;border:1px solid var(--line);margin-top:10px;background:#fff}
+.weekly pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.weekly #plan{columns:2;padding-left:1.1em}
+@media(max-width:720px){.weekly #plan{columns:1}}
