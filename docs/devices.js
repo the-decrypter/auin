@@ -166,14 +166,15 @@ async function showDevices() {
         } catch (error) { status(error.message); }
       });
       const clear = document.createElement('button');
-      clear.textContent = 'Clear waiting jobs';
-      clear.disabled = !device.pendingJobs;
+      clear.textContent = 'Offload device';
+      clear.disabled = !device.enabled;
       clear.addEventListener('click', async () => {
+        if (!confirm('Pause this device, clear waiting requests, and stop scheduled downloads and trials? Work already running on the PC can finish.')) return;
         try {
-          const reply = await exchange('clear_pending', { device: device.id });
+          const reply = await exchange('offload_device', { device: device.id });
           if (typeof reply.cleared !== 'number') throw new Error('The queue could not be cleared.');
           await showDevices();
-          status('Cleared ' + reply.cleared + ' waiting jobs. Running jobs can finish.');
+          status('Device paused. Cleared ' + reply.cleared + ' waiting jobs. Choose Enable to accept new requests.');
         } catch (error) { status(error.message); }
       });
       const details = document.createElement('details');

@@ -86,6 +86,15 @@ alter table auin_private.bulk_downloads add column if not exists measured_second
 update auin_private.bulk_downloads set state='paused',message='The old storage plan was replaced by the 300 GB plan.'
   where state='running' and jsonb_array_length(plan)>163;
 
+create table if not exists auin_private.guest_daily_usage (
+  bucket text not null,
+  day date not null,
+  estimated_tokens integer not null,
+  primary key (bucket, day)
+);
+alter table auin_private.guest_daily_usage enable row level security;
+alter table auin_private.bulk_downloads add column if not exists skipped jsonb not null default '[]'::jsonb;
+
 create or replace function public.auin_exchange(action text, actor uuid, key_hash text, input jsonb)
 returns jsonb language plpgsql security definer set search_path = pg_catalog, auin_private as $$
 declare
@@ -104,6 +113,9 @@ declare
   item jsonb;
   previous jobs%rowtype;
   free_bytes bigint;
+  charge integer;
+  used integer;
+  today date := (now() at time zone 'UTC')::date;
 begin
   if action = 'begin' then
     delete from enrollment_limits where expires < now();
@@ -129,7 +141,7 @@ begin
       'ready', enabled and last_seen > now() - interval '50 seconds' and models <> '[]'::jsonb,
       'enabled', enabled, 'publicChat', public_chat, 'weeklyBench', weekly_bench, 'lastSeen', last_seen, 'modelFreeBytes', model_free_bytes,
       'weeklyHostLabel', weekly_host_label,
-      'bulk', (select jsonb_build_object('state',state,'done',cursor_index,'total',jsonb_array_length(plan),'message',message,
+      'bulk', (select jsonb_build_object('state',state,'done',cursor_index,'total',jsonb_array_length(plan),'message',message,'skipped',skipped,
         'downloading',case when active_job is not null and exists(select 1 from jobs where id=active_job and answer is null and expires>now()) then 1 else 0 end,
         'etaSeconds',case when state='running' and measured_downloads>0 then round((measured_seconds/measured_downloads * (jsonb_array_length(plan)-cursor_index))::numeric) end)
         from bulk_downloads where device_id=devices.id), 'gpuFreeMiB', gpu_free_mib, 'chatSlots', chat_slots,
@@ -175,6 +187,10 @@ begin
     return coalesce((select jsonb_agg(distinct model.value)
       from devices cross join lateral jsonb_array_elements_text(models) as model(value)
       where owner_id is not null and enabled and public_chat and last_seen > now() - interval '50 seconds'), '[]'::jsonb);
+  elsif action = 'guest_offload' then
+    delete from jobs where id=(input->>'job')::uuid and guest_hash=key_hash and not claimed and answer is null
+    returning id into found_id;
+    return jsonb_build_object('cleared',found_id is not null);
   elsif action = 'guest_result' then
     select jobs.* into j from jobs join devices on devices.id=jobs.device_id
       where jobs.id=(input->>'job')::uuid and jobs.guest_hash=key_hash and jobs.expires > now()
@@ -211,9 +227,20 @@ begin
       and (select count(*) from jobs where device_id=devices.id and answer is null and expires > now()) < chat_slots
       order by last_seen desc limit 1 for update skip locked;
     if not found then return '{"busy":true}'::jsonb; end if;
+    if actor is null then
+      charge := 768 + ceil(octet_length((input->'request'->'messages')::text) / 3.0)::integer;
+      if charge > 24000 then return '{"dailyLimit":true}'::jsonb; end if;
+      delete from guest_daily_usage where day < today - 1;
+      insert into guest_daily_usage as usage(bucket,day,estimated_tokens)
+        values(input->>'bucket',today,charge)
+        on conflict (bucket,day) do update set estimated_tokens=usage.estimated_tokens+excluded.estimated_tokens
+        where usage.estimated_tokens+excluded.estimated_tokens <= 24000
+        returning estimated_tokens into used;
+      if used is null then return '{"dailyLimit":true}'::jsonb; end if;
+    end if;
     delete from jobs where device_id=d.id and expires <= now();
     insert into jobs(device_id,request,guest_hash) values(d.id,input->'request',key_hash) returning id into found_id;
-    return jsonb_build_object('job',found_id);
+    return jsonb_build_object('job',found_id,'remainingTokens',case when actor is null then 24000-used else null end);
   elsif action in ('poll', 'complete') then
     select * into d from devices where token_hash=key_hash for update;
     if not found then return '{"unknown":true}'::jsonb; end if;
@@ -244,9 +271,10 @@ begin
         if batch.active_job is not null then
           select * into previous from jobs where id=batch.active_job;
           if previous.answer is null or previous.answer ? 'error' then
-            update bulk_downloads set state='paused',
-              message=coalesce(previous.answer->>'error','The last download did not finish.'),updated_at=now() where device_id=d.id;
-            batch.state := 'paused';
+            item := batch.plan->batch.cursor_index;
+            batch.cursor_index := batch.cursor_index + 1;
+            update bulk_downloads set cursor_index=batch.cursor_index, active_job=null, active_since=null,
+              skipped=skipped || jsonb_build_array(item->>'model'), updated_at=now() where device_id=d.id;
           else
             batch.cursor_index := batch.cursor_index + 1;
             update bulk_downloads set cursor_index=batch.cursor_index, active_job=null, active_since=null,
@@ -264,7 +292,9 @@ begin
           update bulk_downloads set cursor_index=batch.cursor_index where device_id=d.id;
           free_bytes := (input->>'modelFreeBytes')::bigint;
           if item is null then
-            update bulk_downloads set state='done',message='All selected models are installed.',updated_at=now() where device_id=d.id;
+            update bulk_downloads set state='done',
+              message=case when jsonb_array_length(skipped)>0 then 'Queue finished. Some models were skipped.' else 'All selected models are installed.' end,
+              updated_at=now() where device_id=d.id;
           elsif free_bytes is null or free_bytes < (item->>'bytes')::bigint + 34359738368 then
             update bulk_downloads set state='paused',message='Paused to keep 32 GiB free on the model volume.',updated_at=now() where device_id=d.id;
           elsif not coalesce((input->>'modelPull')::boolean,false) then
@@ -328,7 +358,7 @@ begin
       update devices set weekly_priority_until=null where id=d.id;
     end if;
     return jsonb_build_object('job', j.id, 'request', j.request);
-  elsif action in ('enqueue', 'result', 'toggle', 'remove', 'sharing', 'model_pull', 'public_pulls', 'rename', 'clear_pending', 'weekly_bench', 'bulk_start', 'bulk_stop', 'weekly_start', 'weekly_label') and actor is not null then
+  elsif action in ('enqueue', 'result', 'toggle', 'remove', 'sharing', 'model_pull', 'public_pulls', 'rename', 'clear_pending', 'offload_device', 'weekly_bench', 'bulk_start', 'bulk_stop', 'weekly_start', 'weekly_label') and actor is not null then
     select * into d from devices where id=(input->>'device')::uuid and owner_id=actor for update;
     if not found then return '{"unknown":true}'::jsonb; end if;
     if action = 'bulk_stop' then
@@ -340,7 +370,7 @@ begin
         or d.last_seen <= now()-interval '50 seconds' then return '{"unavailable":true}'::jsonb; end if;
       if d.model_free_bytes < 36507222016 then return '{"diskFull":true}'::jsonb; end if;
       insert into bulk_downloads(device_id,plan) values(d.id,input->'models')
-        on conflict(device_id) do update set plan=excluded.plan,cursor_index=0,active_job=null,active_since=null,measured_downloads=0,measured_seconds=0,
+        on conflict(device_id) do update set plan=excluded.plan,cursor_index=0,active_job=null,active_since=null,measured_downloads=0,measured_seconds=0,skipped='[]'::jsonb,
         state='running',message='Waiting for the device',updated_at=now()
         where bulk_downloads.state <> 'running';
       return '{"started":true}'::jsonb;
@@ -362,7 +392,11 @@ begin
       update devices set name=input->>'name' where id=d.id;
       return '{"renamed":true}'::jsonb;
     end if;
-    if action = 'clear_pending' then
+    if action in ('clear_pending', 'offload_device') then
+      if action = 'offload_device' then
+        update bulk_downloads set state='paused',message='Paused by owner.',updated_at=now() where device_id=d.id and state='running';
+        update devices set enabled=false,weekly_bench=false,weekly_priority_until=null where id=d.id;
+      end if;
       with cleared as (delete from jobs where device_id=d.id and not claimed and answer is null returning id)
       select count(*) into attempts from cleared;
       return jsonb_build_object('cleared',attempts);

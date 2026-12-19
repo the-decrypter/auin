@@ -7,8 +7,36 @@ let downloads = false;
 let busy = false;
 let history = [];
 let transcript = [];
+let archives = [];
 let operation = null;
+let activeTicket = null;
 let refreshId = 0;
+const account = () => sessionStorage.getItem('auin-session');
+const modeHelp = {
+  auto: 'AUIN picks a workspace from your prompt when you are signed in.',
+  chat: 'Ask questions or work through an idea with a shared model.',
+  code: 'Write code and preview self-contained HTML pages.',
+  image: 'Create vector illustrations with a shared model.',
+  audio: 'Write narration and play it with a voice on this browser.'
+};
+
+function workspace() {
+  const mode = el('mode').value;
+  el('account-link').textContent = account() ? 'Account and devices' : 'Sign in';
+  let help = modeHelp[mode];
+  if (!account()) help = ['auto', 'chat'].includes(mode) ? modeHelp.chat : 'Sign in to open this workspace.';
+  el('workspace-help').textContent = help + ' Prompts are sent to the model host.';
+  availability();
+}
+function chooseMode(prompt) {
+  const selected = el('mode').value;
+  if (selected !== 'auto') return selected;
+  if (!account()) return 'chat';
+  if (/\b(?:build|make|create|design|write|fix)\b[\s\S]{0,60}\b(?:website|web page|html|code|script|app)\b/i.test(prompt)) return 'code';
+  if (/\b(?:draw|illustrate|generate|make|create)\b[\s\S]{0,60}\b(?:svg|image|illustration|icon)\b/i.test(prompt)) return 'image';
+  if (/\b(?:read aloud|voice narration|text to speech|write a narration)\b/i.test(prompt)) return 'audio';
+  return 'chat';
+}
 
 if (location.hash === '#library') el('model-library').open = true;
 if (location.hash === '#preferences') el('preferences').open = true;
@@ -31,7 +59,7 @@ el('remember').addEventListener('change', saveSettings);
 async function exchange(action, data = {}, token) {
   const response = await fetch('/api/device', {
     method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
-    body: JSON.stringify({ action, ...data })
+    body: JSON.stringify({ action, ...data }), signal: AbortSignal.timeout(25000)
   });
   const reply = await response.json();
   if (!response.ok) throw new Error(reply.error || 'The chat service could not respond.');
@@ -39,9 +67,20 @@ async function exchange(action, data = {}, token) {
 }
 function persistTranscript() {
   try {
-    if (el('save-chat').checked) localStorage.setItem('auin-saved-chat', JSON.stringify({ history, transcript: transcript.slice(-80) }));
+    if (el('save-chat').checked) localStorage.setItem('auin-saved-chat', JSON.stringify({ history, transcript: transcript.slice(-80), archives }));
     else localStorage.removeItem('auin-saved-chat');
   } catch {}
+}
+function renderSaved() {
+  const label = entry => entry.transcript.find(message => message.label === 'You')?.value.slice(0, 56) || 'Conversation';
+  el('saved-list').replaceChildren(new Option('Open a saved conversation', ''),
+    ...archives.map((entry, index) => new Option(label(entry), String(index))));
+  el('saved-conversations').hidden = !el('save-chat').checked || archives.length === 0;
+}
+function archiveConversation() {
+  if (el('save-chat').checked && transcript.length) {
+    archives = [{ history, transcript: transcript.slice(-40) }, ...archives].slice(0, 7);
+  }
 }
 function availability() {
   const item = el('catalog').value;
@@ -50,13 +89,17 @@ function availability() {
     downloads ? 'A host is accepting model download requests.' : 'No host is accepting download requests.';
   el('download').disabled = !item || installed || !downloads || busy || !guestDownloadable(item);
   el('compare').disabled = ready.length < 2 || busy;
+  el('second-choice').hidden = !el('compare').checked || ready.length < 2;
   el('second-model').disabled = !el('compare').checked || busy || ready.length < 2;
   el('stop-waiting').hidden = !busy;
   el('export-chat').disabled = !transcript.length;
   if (item && !installed && !guestDownloadable(item))
     el('model-status').textContent = 'An owner can install this larger model from Device settings.';
-  el('send').disabled = !el('model').value || busy;
+  el('send').disabled = !el('model').value || busy ||
+    (!account() && !['auto', 'chat'].includes(el('mode').value));
+  el('mode').disabled = busy;
   el('reset').disabled = busy;
+  el('saved-list').disabled = busy;
 }
 function renderCatalog() {
   const selected = el('catalog').value;
@@ -92,7 +135,36 @@ async function refresh(announce = true) {
     if (announce && !busy) status(ready.length ? 'Choose a model and send a message.' : 'No public models are online right now.');
   } catch (error) { if (announce && !busy) status(error.message); }
 }
-function append(label, value, remember = true) {
+function addPreview(row, value) {
+  const fenced = value.match(/```(?:html|svg)\s*\n([\s\S]*?)```/i);
+  const markup = fenced?.[1] ?? (/^\s*<(?:!doctype html|html\b|svg\b)/i.test(value) ? value : '');
+  if (!markup) return;
+  const preview = document.createElement('details');
+  preview.className = 'chat-preview';
+  const summary = document.createElement('summary');
+  summary.textContent = 'Open preview';
+  preview.append(summary);
+  preview.addEventListener('toggle', () => {
+    if (!preview.open || preview.querySelector('iframe')) return;
+    const template = document.createElement('template');
+    template.innerHTML = markup;
+    for (const node of template.content.querySelectorAll('script,iframe,frame,object,embed,link,base,meta,form,foreignObject')) node.remove();
+    for (const node of template.content.querySelectorAll('*')) {
+      for (const attribute of [...node.attributes]) {
+        if (/^on/i.test(attribute.name) || /^(?:href|xlink:href)$/i.test(attribute.name) && !attribute.value.startsWith('#'))
+          node.removeAttribute(attribute.name);
+      }
+    }
+    const iframe = document.createElement('iframe');
+    iframe.title = 'Static preview of generated markup';
+    iframe.setAttribute('sandbox', '');
+    iframe.setAttribute('referrerpolicy', 'no-referrer');
+    iframe.srcdoc = '<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; form-action \'none\'; base-uri \'none\'">' + template.innerHTML;
+    preview.append(iframe);
+  });
+  row.append(preview);
+}
+function append(label, value, remember = true, mode = 'chat') {
   const row = document.createElement('article');
   const title = document.createElement('h2');
   const content = document.createElement('p');
@@ -106,8 +178,23 @@ function append(label, value, remember = true) {
     catch { status('Clipboard unavailable. Select the text to copy.'); }
   });
   row.append(title, copy, content);
+  if (label !== 'You') addPreview(row, value);
+  if (mode === 'audio' && 'speechSynthesis' in window && label !== 'You') {
+    const listen = document.createElement('button');
+    listen.type = 'button';
+    listen.textContent = 'Play or stop narration';
+    listen.onclick = () => {
+      if (speechSynthesis.speaking) speechSynthesis.cancel();
+      else {
+        const voice = new SpeechSynthesisUtterance(value);
+        if (el('language').value !== 'auto') voice.lang = el('language').value;
+        speechSynthesis.speak(voice);
+      }
+    };
+    row.append(listen);
+  }
   el('transcript').append(row);
-  if (remember) { transcript.push({ label, value }); persistTranscript(); row.scrollIntoView({ block: 'nearest' }); }
+  if (remember) { transcript.push({ label, value, mode }); persistTranscript(); row.scrollIntoView({ block: 'nearest' }); }
   availability();
 }
 async function waitForJob(queued, seconds, signal) {
@@ -126,8 +213,31 @@ async function waitForJob(queued, seconds, signal) {
   throw new Error('The host did not respond in time.');
 }
 el('compare').addEventListener('change', availability);
-el('stop-waiting').addEventListener('click', () => operation?.abort());
-el('save-chat').addEventListener('change', persistTranscript);
+async function offload(ticket) {
+  if (!ticket?.job) return;
+  try {
+    const result = await exchange('guest_offload', { job: ticket.job }, ticket.guestToken);
+    status(result.cleared ? 'Your waiting request was removed.' : 'Stopped waiting. A request already running can finish on the host.');
+  } catch { status('Stopped waiting. The host could not confirm removal.'); }
+}
+el('stop-waiting').addEventListener('click', () => {
+  operation?.abort();
+  status('Stopping this request…');
+  void offload(activeTicket);
+});
+el('mode').addEventListener('change', workspace);
+el('clear-saved').addEventListener('click', () => {
+  el('save-chat').checked = false;
+  archives = [];
+  persistTranscript();
+  renderSaved();
+  status('Saved chat removed from this browser.');
+});
+el('save-chat').addEventListener('change', () => {
+  if (!el('save-chat').checked) archives = [];
+  persistTranscript();
+  renderSaved();
+});
 el('export-chat').addEventListener('click', () => {
   const blob = new Blob([transcript.map(({ label, value }) => label + '\n' + value).join('\n\n')], { type: 'text/plain' });
   const url = URL.createObjectURL(blob);
@@ -143,17 +253,33 @@ try {
     el('save-chat').checked = true;
     history = saved.history.slice(-6);
     transcript = saved.transcript.slice(-80);
-    for (const { label, value } of transcript) append(label, value, false);
+    if (Array.isArray(saved.archives)) archives = saved.archives.filter(entry => Array.isArray(entry?.history) && Array.isArray(entry.transcript)).slice(0, 7);
+    for (const { label, value, mode } of transcript) append(label, value, false, mode);
   }
 } catch {}
+renderSaved();
+el('saved-list').addEventListener('change', event => {
+  if (busy || event.target.value === '') return;
+  const [entry] = archives.splice(Number(event.target.value), 1);
+  if (!entry) return;
+  archiveConversation();
+  history = entry.history;
+  transcript = entry.transcript;
+  el('transcript').replaceChildren();
+  for (const { label, value, mode } of transcript) append(label, value, false, mode);
+  persistTranscript();
+  renderSaved();
+});
 el('refresh').addEventListener('click', () => refresh());
 el('catalog').addEventListener('change', availability);
 el('search').addEventListener('input', renderCatalog);
 el('model').addEventListener('change', availability);
 el('reset').addEventListener('click', () => {
+  archiveConversation();
   history = [];
   transcript = [];
   persistTranscript();
+  renderSaved();
   availability();
   el('transcript').replaceChildren();
   el('prompt').value = '';
@@ -169,12 +295,14 @@ el('download').addEventListener('click', async () => {
   status('Requesting ' + model + ' from an opted-in host…');
   try {
     const queued = await exchange('guest_pull', { model });
+    activeTicket = queued;
+    if (operation.signal.aborted) { await offload(queued); return; }
     if (queued.job) status('The host is downloading ' + model + '. This can take several minutes.');
     const result = await waitForJob(queued, 2100, operation.signal);
     status(result);
     await refresh(false);
-  } catch (error) { status(error.name === 'AbortError' ? 'Stopped waiting. The host may still finish downloading.' : error.message); }
-  finally { operation = null; busy = false; availability(); }
+  } catch (error) { if (error.name !== 'AbortError') status(error.message); }
+  finally { operation = null; activeTicket = null; busy = false; availability(); }
 });
 el('chat').addEventListener('submit', async event => {
   event.preventDefault();
@@ -183,20 +311,28 @@ el('chat').addEventListener('submit', async event => {
   const second = el('compare').checked && ready.length > 1 ? el('second-model').value : null;
   if (second === model) { status('Choose a different comparison model.'); return; }
   const models = second ? [model, second] : [model];
+  const mode = chooseMode(prompt);
   operation = new AbortController();
   const signal = operation.signal;
   busy = true;
   availability();
-  status(second ? 'Sending the prompt to both models…' : 'Waiting for ' + model + '…');
+  status(second ? 'Running ' + model + ' first…' : 'Waiting for ' + model + '…');
   append('You', prompt);
   el('prompt').value = '';
   try {
-    const results = await Promise.allSettled(models.map(async name => {
-      const queued = await exchange('guest_enqueue', { model: name, prompt, language: el('language').value, web: el('web-context').checked, history: second ? [] : history.slice(-6) });
+    for (const name of models) {
       signal.throwIfAborted();
+      status('Waiting for ' + name + '…');
+      const queued = await exchange('guest_enqueue', { model: name, prompt, mode, language: el('language').value, web: el('web-context').checked, history: second || !el('keep-context').checked ? [] : history.slice(-6) }, account());
+      activeTicket = queued;
+      if (signal.aborted) { await offload(queued); return; }
       if (!queued.job) throw new Error(name + ' has no free public host.');
+      if (Number.isFinite(queued.remainingTokens)) {
+        el('usage').textContent = queued.remainingTokens.toLocaleString() + ' estimated guest tokens left today';
+        el('usage').hidden = false;
+      }
       const answer = await waitForJob(queued, 300, signal);
-      append(name, answer);
+      append(name, answer, true, mode);
       if (Array.isArray(queued.sources) && queued.sources.length) {
         const row = document.createElement('p');
         row.append('Wikipedia sources: ');
@@ -211,20 +347,19 @@ el('chat').addEventListener('submit', async event => {
         });
         el('transcript').append(row);
       }
-      return answer;
-    }));
-    signal.throwIfAborted();
-    if (!second && results[0].status === 'fulfilled') {
-      history = [...history, { role: 'user', content: prompt }, { role: 'assistant', content: results[0].value.slice(0, 3000) }].slice(-6);
-      persistTranscript();
+      if (!second) {
+        history = [...history, { role: 'user', content: prompt }, { role: 'assistant', content: answer.slice(0, 3000) }].slice(-6);
+        persistTranscript();
+      }
+      activeTicket = null;
     }
-    const failures = results.filter(result => result.status === 'rejected');
-    status(failures.length ? failures.map(result => result.reason.message).join(' ') : 'Reply received.');
+    status(second ? 'Comparison complete.' : 'Reply received.');
   } catch (error) {
-    status(error.name === 'AbortError' ? 'Stopped waiting. Hosts may still finish their current replies.' : error.message);
+    if (error.name !== 'AbortError') status(error.message);
   }
-  finally { operation = null; busy = false; availability(); }
+  finally { operation = null; activeTicket = null; busy = false; availability(); }
 });
+workspace();
 renderCatalog();
 refresh();
 setInterval(() => { if (!document.hidden && !busy) refresh(false); }, 20000);

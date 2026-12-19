@@ -54,17 +54,20 @@ function render() {
     if (selected && ready) done++;
     const row = rows.get(name);
     row.hidden = (!selected && !ready) || ![name, item.company].join(' ').toLowerCase().includes(search);
+    const skipped = serverState?.skipped?.includes(name) || Object.hasOwn(queue?.skipped ?? {}, name);
     row.textContent = name + ' · ' + (item.bytes / 1e9).toFixed(2) + ' GB · ' + (ready ? 'Downloaded' :
       queue?.active?.model === name ? 'Downloading' :
-      queue?.failure?.model === name ? 'Needs retry' : 'Waiting');
+      skipped ? 'Skipped' : 'Waiting');
+    if (skipped && queue?.skipped?.[name]) row.title = queue.skipped[name];
   }
   const active = queue?.active && !installed.has(queue.active.model) ? 1 : 0;
+  const skipped = serverState?.skipped?.length ?? plan.filter(item => included(item) &&
+    !installed.has(item.model) && !queue?.done.includes(item.model) && Object.hasOwn(queue?.skipped ?? {}, item.model)).length;
   el('counts').textContent = serverState ?
-    serverState.done + ' downloaded · ' + serverState.downloading + ' downloading · ' + (serverState.total - serverState.done - serverState.downloading) + ' remaining' :
-    done + ' downloaded · ' + active + ' downloading · ' + (total - done - active) + ' remaining';
+    (serverState.done - skipped) + ' downloaded · ' + serverState.downloading + ' downloading · ' + (serverState.total - serverState.done - serverState.downloading) + ' remaining · ' + skipped + ' skipped' :
+    done + ' downloaded · ' + active + ' downloading · ' + (total - done - active - skipped) + ' remaining · ' + skipped + ' skipped';
   el('pause').hidden = !queue;
   el('pause').textContent = queue?.paused ? 'Resume queue' : 'Pause after current download';
-  el('retry').hidden = !queue?.failure;
   el('change').hidden = !queue?.ended;
 }
 
@@ -99,13 +102,20 @@ async function advance() {
       queue.retries++;
       say('Retrying ' + model + ' after the download was interrupted.');
     } else {
-      queue.failure = { model, message: result.answer?.error || 'The download expired.' };
+      queue.skipped = { ...queue.skipped, [model]: result.answer?.error || 'The download expired.' };
+      queue.retries = 0;
+      say('Skipped ' + model + '. Continuing with the next model.');
     }
     save();
     render();
     return;
   }
-  if (queue.failure) { say(queue.failure.model + ' · ' + queue.failure.message); return; }
+  if (queue.failure) {
+    queue.skipped = { ...queue.skipped, [queue.failure.model]: queue.failure.message };
+    queue.failure = null;
+    queue.retries = 0;
+    save();
+  }
   if (queue.ended) { say(queue.ended); return; }
   if (queue.paused) { say('Queue paused.'); return; }
   const devices = await exchange('list');
@@ -113,9 +123,10 @@ async function advance() {
   if (!device) { say('This device is no longer registered.'); return; }
   installed = new Set(device.models);
   render();
-  const next = plan.find(item => included(item) && !installed.has(item.model) && !queue.done.includes(item.model));
+  const next = plan.find(item => included(item) && !installed.has(item.model) && !queue.done.includes(item.model) &&
+    !Object.hasOwn(queue.skipped ?? {}, item.model));
   if (!next) {
-    queue.ended = 'All selected models are downloaded.';
+    queue.ended = 'The queue finished. Review downloaded and skipped models below.';
     save();
     render();
     return;
@@ -214,7 +225,6 @@ async function openQueue() {
     save();
     render();
   };
-  el('retry').onclick = () => { queue.failure = null; queue.retries = 0; save(); render(); };
   el('change').onclick = () => {
     el('start').hidden = false;
     el('space').value = '';

@@ -3,14 +3,15 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>AI chat · AUIN</title><link rel="stylesheet" href="/site.css"></head>
 <body>
-<header><a class="wordmark" href="/">AUIN</a><nav aria-label="AUIN"><a href="/activate">Account and devices</a></nav></header>
+<header><a class="wordmark" href="/">AUIN</a><nav aria-label="AUIN"><a id="account-link" href="/activate">Sign in</a></nav></header>
 <main class="chat-shell">
 <aside class="chat-sidebar" aria-label="Chat controls">
 <button type="button" id="reset">New conversation</button>
+<label id="saved-conversations" hidden>Recent conversations<select id="saved-list"></select></label>
 <button type="button" id="export-chat" disabled>Export conversation</button>
-<label>Ready to chat<select id="model" disabled></select></label>
-<label class="inline-setting"><input type="checkbox" id="compare" disabled> Compare two models</label>
-<label>Second model<select id="second-model" disabled></select></label>
+<label>Model<select id="model" disabled></select></label>
+<label class="inline-setting"><input type="checkbox" id="compare" disabled> Compare two models in sequence</label>
+<label id="second-choice" hidden>Second model<select id="second-model" disabled></select></label>
 <details class="chat-library" id="model-library"><summary>Model library</summary>
 <label>Find a model<input id="search" type="search" placeholder="Company or model name"></label>
 <label>Catalog<select id="catalog" size="8"></select></label>
@@ -29,18 +30,22 @@
 <details id="preferences"><summary>Chat settings</summary>
 <label>Reply language<select id="language"><option value="en">English</option><option value="auto">Match my prompt</option><option value="de">German</option><option value="es">Spanish</option><option value="fr">French</option><option value="pt">Portuguese</option><option value="it">Italian</option><option value="zh">Chinese</option><option value="ja">Japanese</option><option value="ko">Korean</option></select></label>
 <label class="inline-setting"><input type="checkbox" id="save-chat"> Save conversation on this browser</label>
+<button id="clear-saved" type="button">Clear saved chats</button>
+<label class="inline-setting"><input type="checkbox" id="keep-context" checked> Include recent messages in replies</label>
+<label class="inline-setting"><input type="checkbox" id="web-context"> Add Wikipedia sources</label>
 <label>Remember language on this browser<select id="remember"><option value="no">No</option><option value="yes">Yes</option></select></label>
 </details>
 </aside>
 <section class="chat-main" aria-labelledby="chat-heading">
 <h1 id="chat-heading">AI chat</h1>
-<p>Prompt a model shared by an AUIN device owner. The host can see prompts sent to its device.</p>
+<label>Workspace <select id="mode"><option value="auto">Auto</option><option value="chat">Chat</option><option value="code">Code and websites</option><option value="image">Vector illustrations</option><option value="audio">Voice narration</option></select></label>
+<p id="workspace-help">Ask a question or select a workspace. Prompts are sent to the model host.</p>
+<p id="usage" hidden></p>
 <section id="transcript" aria-label="Conversation" aria-live="polite"></section>
 <output id="status" role="status">Checking for available models…</output>
 <form id="chat">
-<label class="inline-setting"><input type="checkbox" id="web-context"> Look up Wikipedia sources for this prompt</label>
 <label>Message<textarea id="prompt" rows="3" maxlength="3000" placeholder="Ask the model a question…" required></textarea></label>
-<div><button id="send" disabled>Send message</button> <button type="button" id="stop-waiting" hidden>Stop waiting</button></div>
+<div><button id="send" disabled>Send</button> <button type="button" id="stop-waiting" hidden>Offload my request</button></div>
 </form>
 </section>
 </main>
