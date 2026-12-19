@@ -18,6 +18,6 @@ if (process.env.VERCEL_ENV === 'production') {
 }
 
 await mkdir('dist', { recursive: true });
-for (const asset of ['index.html', 'site.css', 'online.html', 'online.js', 'worker-protocol.js', 'activate.html', 'devices.js', 'chat.html', 'chat.js', 'model-catalog.mjs', 'weekly.html', 'weekly.js', '3070-model-plan.json', 'assets']) {
+for (const asset of ['index.html', 'site.css', 'online.html', 'online.js', 'worker-protocol.js', 'activate.html', 'devices.js', 'model-downloads.html', 'model-downloads.js', 'chat.html', 'chat.js', 'model-catalog.mjs', 'weekly.html', 'weekly.js', '3070-model-plan.json', 'assets']) {
   await cp(asset, 'dist/' + asset, { recursive: true });
 }
