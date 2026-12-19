@@ -1,0 +1,98 @@
+#!/bin/sh
+set -eu
+version=620.85.02
+store=/var/lib/auin-model-store
+destination="$store/nvidia/$version"
+modules=/usr/lib/auin/nvidia-modules
+digest=7e4d8a1e690ca3d4b9bd5650d19450b864ef970eb4d0a8b3a74dfcb84395e534
+
+is_target() {
+    for device in /sys/bus/pci/devices/*; do
+        [ -r "$device/vendor" ] && [ "$(cat "$device/vendor")" = 0x10de ] || continue
+        case "$(cat "$device/device")" in 0x2484|0x2488) return 0 ;; esac
+    done
+    return 1
+}
+
+model_store() {
+    mkdir -p "$store"
+    if ! grep -q " $store " /proc/mounts; then
+        [ -b /dev/disk/by-label/AUINMODELS ] || return 1
+        mount -t ext4 -o rw,nosuid,nodev /dev/disk/by-label/AUINMODELS "$store"
+    fi
+}
+
+provision() {
+    is_target || { printf '%s\n' 'No supported desktop RTX 3070 was detected.'; return 1; }
+    [ -r "$modules/nvidia.ko" ] && [ -r "$modules/nvidia-uvm.ko" ] || {
+        printf '%s\n' 'The matching kernel modules are missing from this AUIN image.'
+        return 1
+    }
+    model_store || { printf '%s\n' 'The AUINMODELS volume is unavailable.'; return 1; }
+    chown root:root "$store"
+    chmod 755 "$store"
+    [ ! -L "$store/nvidia" ] && [ ! -L "$destination" ] || return 1
+    mkdir -p "$store/nvidia"
+    if [ -x "$destination/bin/nvidia-smi" ]; then
+        printf '%s\n' 'Driver files are already prepared. Reboot to retry the driver.'
+        return 0
+    fi
+    [ ! -e "$destination" ] || { printf '%s\n' 'An incomplete NVIDIA driver directory already exists.'; return 1; }
+    free=$(df -Pk "$store" | awk 'END {print $4}')
+    [ "$free" -ge 4194304 ] || { printf '%s\n' 'Free at least 4 GiB on AUINMODELS, then retry.'; return 1; }
+    staging=$(mktemp -d "$store/nvidia/.prepare.XXXXXX")
+    trap 'rm -rf -- "$staging"' EXIT
+    printf 'Downloading the official NVIDIA Linux driver %s…\n' "$version"
+    curl --proto '=https' --proto-redir '=https' -fL --connect-timeout 15 --max-time 1800 \
+        --retry 3 --progress-bar \
+        "https://download.nvidia.com/XFree86/Linux-x86_64/$version/NVIDIA-Linux-x86_64-$version.run" \
+        -o "$staging/driver.run"
+    printf '%s  %s\n' "$digest" "$staging/driver.run" | sha256sum -c -
+    sh "$staging/driver.run" --extract-only --target "$staging/unpacked"
+    result=$staging/result
+    mkdir -p "$result/bin" "$result/lib" "$result/firmware"
+    for binary in nvidia-smi nvidia-modprobe; do
+        cp "$staging/unpacked/$binary" "$result/bin/"
+        chmod 755 "$result/bin/$binary"
+    done
+    for library in libcuda libnvidia-ml libnvidia-ptxjitcompiler libnvidia-gpucomp libnvidia-nvvm; do
+        source="$staging/unpacked/$library.so.$version"
+        [ -f "$source" ] || continue
+        cp "$source" "$result/lib/"
+        case "$library" in
+            libnvidia-nvvm) ln -s "$library.so.$version" "$result/lib/$library.so.4" ;;
+            libnvidia-gpucomp) ;;
+            *) ln -s "$library.so.$version" "$result/lib/$library.so.1" ;;
+        esac
+    done
+    [ -f "$result/lib/libcuda.so.1" ] && [ -f "$result/lib/libnvidia-ml.so.1" ]
+    cp "$staging/unpacked/libnvidia-nvvm70.so.4" "$result/lib/"
+    cp "$staging/unpacked/firmware/gsp_ga10x.bin" "$staging/unpacked/firmware/ucodes_ga10x.bin" "$result/firmware/"
+    mv "$result" "$destination"
+    sync
+    printf '%s\n' 'Official NVIDIA driver files prepared. Reboot, then reopen Graphics and drivers.'
+}
+
+load_gpu() {
+    is_target || return 0
+    model_store || return 0
+    [ -x "$destination/bin/nvidia-smi" ] || return 0
+    mkdir -p /lib/firmware/nvidia
+    [ -e "/lib/firmware/nvidia/$version" ] || ln -s "$destination/firmware" "/lib/firmware/nvidia/$version"
+    [ -d /sys/module/nvidia ] || insmod "$modules/nvidia.ko"
+    [ -d /sys/module/nvidia_uvm ] || insmod "$modules/nvidia-uvm.ko"
+    "$destination/bin/nvidia-modprobe" -c 0
+    "$destination/bin/nvidia-modprobe" -u -c 0
+    for device in /dev/nvidia0 /dev/nvidiactl /dev/nvidia-uvm /dev/nvidia-uvm-tools; do
+        [ -c "$device" ] || continue
+        chgrp auin-model "$device"
+        chmod 660 "$device"
+    done
+    nvidia-smi --query-gpu=name,memory.total --format=csv
+}
+
+case "${1:-}" in
+    provision) provision ;;
+    load) load_gpu ;;
+    *) exit 2 ;;
+esac

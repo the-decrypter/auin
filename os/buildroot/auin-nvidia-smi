@@ -1,0 +1,5 @@
+#!/bin/sh
+base=/var/lib/auin-model-store/nvidia/620.85.02
+[ -x "$base/bin/nvidia-smi" ] || exit 1
+export LD_LIBRARY_PATH="$base/lib"
+exec "$base/bin/nvidia-smi" "$@"

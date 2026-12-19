@@ -87,8 +87,13 @@ gpu_settings() {
     else
         printf '\nNVIDIA compute driver needs attention. AUIN will use the CPU until a compatible driver is installed.\n'
     fi
-    printf '\nPress any key to return.'
-    wait_key
+    printf '\nEnter to return, or type install to prepare the official RTX 3070 driver: '
+    IFS= read -r choice
+    if [ "$choice" = install ]; then
+        /usr/bin/auin-nvidia provision || printf '\nDriver setup did not finish.\n'
+        printf '\nPress any key to return.'
+        wait_key
+    fi
 }
 
 model_parallelism() {

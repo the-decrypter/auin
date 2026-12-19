@@ -1,0 +1,4 @@
+#!/bin/sh
+case "$1" in
+    start) [ -r /usr/share/auin/system.img ] || /usr/bin/auin-nvidia load ;;
+esac
