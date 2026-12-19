@@ -385,6 +385,8 @@ el('account').addEventListener('submit', async event => {
     token = reply.accessToken;
     sessionStorage.setItem('auin-session', token);
     if (reply.refreshToken) sessionStorage.setItem('auin-refresh', reply.refreshToken);
+    const next = new URLSearchParams(location.search).get('next');
+    if (['code','image','audio','chat'].includes(next)) { location.assign('/'+next+'.html'); return; }
     showAccount();
   } catch (error) { status(error.message); }
 });

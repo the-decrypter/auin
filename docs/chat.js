@@ -1,3 +1,8 @@
+import './navigation.js';
+import { setupStudio, offerOutput } from './studio.js';
+const space = document.body.dataset.space || 'chat';
+const savedKey = space === 'chat' ? 'auin-saved-chat' : 'auin-saved-' + space;
+setupStudio(space);
 import { renderPreview } from './website-preview.js';
 import { catalog, guestDownloadable } from './model-catalog.mjs';
 const el = id => document.getElementById(id);
@@ -22,8 +27,24 @@ function route() {
   return name;
 }
 let requestedModel = new URLSearchParams(location.search).get('model');
-if (['#image','#code','#audio'].includes(location.hash)) el('mode').value = location.hash.slice(1);
-el('prompt').addEventListener('input', () => availability());
+if (['#image','#code','#audio'].includes(location.hash)) location.replace('/' + location.hash.slice(1) + '.html');
+const transfer = el('transfer');
+el('prompt').addEventListener('input', () => {
+  availability();
+  const target = suggestMode(el('prompt').value);
+  transfer.hidden = space !== 'chat' || target === 'chat';
+  transfer.textContent = 'Move prompt to ' + ({image:'Images',code:'Code',audio:'Voice'})[target];
+  transfer.onclick = () => {
+    if (busy) return;
+    sessionStorage.setItem('auin-transfer-' + target,el('prompt').value);
+    location.assign('/'+target+'.html');
+  };
+});
+const incoming = sessionStorage.getItem('auin-transfer-'+space);
+if (incoming) {
+  el('prompt').value = incoming;
+  sessionStorage.removeItem('auin-transfer-'+space);
+}
 el('prompt').addEventListener('keydown', event => {
   if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
     event.preventDefault();
@@ -60,23 +81,31 @@ const modeHelp = {
 
 function workspace() {
   const mode = el('mode').value;
-  el('account-link').textContent = account() ? 'Account and devices' : 'Sign in';
+  el('account-link').textContent = account() ? 'Manage account' : 'Sign in';
+  if (!account()) {
+    el('account-link').href = '/activate?next='+space;
+    for (const link of [el('account-link'),el('signin-workspace')]) link.addEventListener('click',()=>{
+      if (el('prompt').value) sessionStorage.setItem('auin-transfer-'+space,el('prompt').value);
+    },{once:true});
+  }
   let help = modeHelp[mode];
-  if (!account()) help = ['auto', 'chat'].includes(mode) ? modeHelp.chat : 'Sign in to open this workspace.';
+  if (!account() && mode !== 'chat') help = 'Sign in to send a request to a model.';
   el('workspace-help').textContent = help + ' Prompts are sent to the model host.';
   el('signin-workspace').hidden = !!account() || ['auto','chat'].includes(mode);
   el('image-settings').hidden = mode !== 'image';
+  if (mode === 'image') status('');
   el('chat-model-choice').hidden = mode === 'image';
   el('compare-choice').hidden = mode === 'image';
   el('prompt').placeholder = mode === 'image' ? 'Describe the image you want…' :
-    mode === 'code' ? 'Describe a website or ask a coding question…' : 'Ask the model a question…';
+    mode === 'code' ? 'Describe a website or ask a coding question…' : mode === 'audio' ? 'Describe your audience, topic and tone…' : 'Ask the model a question…';
   el('send').textContent = mode === 'image' ? 'Generate image' : 'Send';
   availability();
 }
 function chooseMode(prompt) {
   const selected = el('mode').value;
-  if (selected !== 'auto') return selected;
-  if (!account()) return 'chat';
+  return selected;
+}
+function suggestMode(prompt) {
   if (/\b(?:debug|refactor|javascript|python|typescript|css|sql|html)\b/i.test(prompt)) return 'code';
   if (/\b(?:build|make|create|design|write|fix)\b[\s\S]{0,60}\b(?:website|web page|html|code|script|app)\b/i.test(prompt)) return 'code';
   if (/\b(?:draw|illustrate|generate|make|create)\b[\s\S]{0,60}\b(?:image|illustration|icon|picture|photo|portrait|logo)\b/i.test(prompt)) return 'image';
@@ -113,8 +142,8 @@ async function exchange(action, data = {}, token) {
 }
 function persistTranscript() {
   try {
-    if (el('save-chat').checked) localStorage.setItem('auin-saved-chat', JSON.stringify({ history, transcript: transcript.slice(-80), archives }));
-    else localStorage.removeItem('auin-saved-chat');
+    if (el('save-chat').checked) localStorage.setItem(savedKey, JSON.stringify({ history, transcript: transcript.slice(-80), archives }));
+    else localStorage.removeItem(savedKey);
   } catch {}
 }
 function renderSaved() {
@@ -151,7 +180,7 @@ function availability() {
   el('mode').disabled = busy;
   el('model').disabled = busy || !ready.length;
   el('image-model').disabled = busy || !el('image-model').value;
-  el('send').textContent = chooseMode(el('prompt').value) === 'image' ? 'Generate image' : 'Send';
+  el('send').textContent = ({image:'Generate image',audio:'Draft script',code:'Ask model',chat:'Send'})[space];
   el('reset').disabled = busy;
   el('saved-list').disabled = busy;
 }
@@ -201,13 +230,13 @@ async function refresh(announce = true) {
     if (ready.includes(second)) el('second-model').value = second;
     else if (ready.length > 1) el('second-model').selectedIndex = 1;
     renderCatalog();
-    if (announce && !busy && el('mode').value !== 'image') status(ready.length ? 'Ready. Press Enter to send or Shift + Enter for a new line.' : 'No shared text models are online. Owners can select models under Devices → Guest access.');
+    if (announce && !busy && space !== 'image') status(ready.length ? 'Ready. Press Enter to send or Shift + Enter for a new line.' : 'No text models available. Check My devices or refresh the model library.');
   } catch (error) { if (announce && !busy) status(error.message); }
 }
 function addWebsitePreview(row, value) {
   const source = value.match(/\x60{3}html\s*\n([\s\S]*?)(?:\x60{3}|$)/i)?.[1] ??
     (/^\s*<(?:!doctype html|html\b)/i.test(value) ? value : null);
-  if (!source) return;
+  if (!source || space === 'code') return;
   const pane = document.createElement('section');
   const toggle = document.createElement('button');
   const target = document.createElement('div');
@@ -254,6 +283,7 @@ function append(label, value, remember = true, mode = 'chat') {
     value = value.slice(reasoning[0].length);
     content.textContent = value;
   }
+  if (label !== 'You') offerOutput(space,value,row);
   const preview = label === 'You' ? null : addWebsitePreview(row, value);
   if (preview) {
     const source = document.createElement('details');
@@ -263,20 +293,6 @@ function append(label, value, remember = true, mode = 'chat') {
     source.append(summary, content);
     row.append(source);
   } else row.append(content);
-  if (mode === 'audio' && 'speechSynthesis' in window && label !== 'You') {
-    const listen = document.createElement('button');
-    listen.type = 'button';
-    listen.textContent = 'Play or stop narration';
-    listen.onclick = () => {
-      if (speechSynthesis.speaking) speechSynthesis.cancel();
-      else {
-        const voice = new SpeechSynthesisUtterance(value);
-        if (el('language').value !== 'auto') voice.lang = el('language').value;
-        speechSynthesis.speak(voice);
-      }
-    };
-    row.append(listen);
-  }
   el('transcript').append(row);
   if (remember) { transcript.push({ label, value: original, mode }); persistTranscript(); row.scrollIntoView({ block: 'nearest' }); }
   availability();
@@ -324,7 +340,15 @@ async function createImage(prompt) {
     download.download = 'auin-image.jpg';
     download.textContent = 'Download image';
     card.append(label, download, picture);
-    el('transcript').append(card);
+    const gallery = el('gallery');
+    if (gallery) {
+      const again = document.createElement('button');
+      again.textContent = 'Reuse prompt';
+      again.onclick = () => { el('prompt').value = prompt; el('prompt').focus(); };
+      card.append(again);
+      gallery.insertBefore(card,el('canvas'));
+      el('canvas').hidden = true;
+    } else el('transcript').append(card);
     card.scrollIntoView({ block: 'nearest' });
     el('prompt').value = '';
     status('Image ready. ' + job.remaining + ' image requests left today.');
@@ -406,7 +430,7 @@ el('export-chat').addEventListener('click', () => {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
 try {
-  const saved = JSON.parse(localStorage.getItem('auin-saved-chat'));
+  const saved = JSON.parse(localStorage.getItem(savedKey));
   if (Array.isArray(saved?.history) && Array.isArray(saved.transcript)) {
     el('save-chat').checked = true;
     history = saved.history.slice(-6);
@@ -435,6 +459,11 @@ el('catalog').addEventListener('change', availability);
 el('search').addEventListener('input', renderCatalog);
 el('model').addEventListener('change', availability);
 el('reset').addEventListener('click', () => {
+  if (space === 'image') {
+    if (imageUrls.size && !confirm('Clear generated images from this page? Save any images you want to keep first.')) return;
+    document.querySelectorAll('.generated-image').forEach(node => node.remove());
+    el('canvas').hidden = false;
+  }
   archiveConversation();
   history = [];
   transcript = [];
@@ -445,6 +474,7 @@ el('reset').addEventListener('click', () => {
   for (const url of imageUrls) URL.revokeObjectURL(url);
   imageUrls.clear();
   el('prompt').value = '';
+  transfer.hidden = true;
   el('prompt').focus();
 });
 el('download').addEventListener('click', async () => {
@@ -491,6 +521,7 @@ el('chat').addEventListener('submit', async event => {
   const started = Date.now();
   const clock = setInterval(() => { el('elapsed').textContent = Math.floor((Date.now()-started)/1000) + ' s'; }, 1000);
   status(second ? 'Running ' + model + ' first…' : 'Waiting for ' + model + '…');
+  transfer.hidden = true;
   append('You', prompt);
   el('prompt').value = '';
   try {
@@ -538,7 +569,7 @@ el('chat').addEventListener('submit', async event => {
   }
 });
 workspace();
-refreshImagePeers();
+if (space === 'image') refreshImagePeers();
 renderCatalog();
 refresh();
 setInterval(() => { if (!document.hidden && !busy) { refresh(false); if (['auto','image'].includes(el('mode').value)) refreshImagePeers(); } }, 20000);
